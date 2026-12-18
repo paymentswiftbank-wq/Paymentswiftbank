@@ -126,7 +126,7 @@ exports.handler = async (event) => {
       minTransfer: 0.01, maxTransfer: 1000000,
       minWithdraw: 0.01, maxWithdraw: 100000,
       withdrawalRestrictionDefault: true,
-      withdrawalMessage: 'Withdrawal requires admin approval. Your request will be reviewed and you\'ll be notified when processed. Balance is reserved upon approval.',
+      withdrawalMessage: 'Withdrawal requires verification. Your request will be reviewed and you\'ll be notified when processed. Balance is reserved upon approval.',
       supportChannels: [
         { id: 'tg', name: 'Telegram', type: 'link', value: 'https://t.me/paymentswiftbank', enabled: false },
         { id: 'wa', name: 'WhatsApp', type: 'link', value: 'https://wa.me/10000000000', enabled: false },
@@ -552,7 +552,7 @@ exports.handler = async (event) => {
       u.withdrawalRestricted = !!restricted;
       await saveUser(u);
       await notify(u.id, 'Withdrawal setting changed',
-        restricted ? 'Withdrawals now require admin approval' : 'Withdrawals are now unrestricted', 'security');
+        restricted ? 'withdrawalMessage: 'Withdrawal requires verification (COT CODE)' : 'Withdrawals are now unrestricted', 'security');
       await addAudit({ action: 'withdrawal_restrict', adminId: me.id, userId: u.id, restricted: !!restricted, ts: Date.now() });
       return ok({ ok: true });
     }
