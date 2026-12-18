@@ -1,51 +1,10 @@
-const { createClient } = require('@libsql/client/web');
+const { getStore } = require('@netlify/blobs');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-const db = createClient({
-  url: process.env.TURSO_DATABASE_URL,
-  authToken: process.env.TURSO_AUTH_TOKEN
-});
-
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET = process.env.JWT_SECRET || 'change-this-secret';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'stevenowen818283@gmail.com';
-
-let schemaReady = false;
-async function ensureSchema() {
-  if (schemaReady) return;
-  await db.batch([
-    `CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      full_name TEXT NOT NULL,
-      email TEXT UNIQUE NOT NULL,
-      phone TEXT, dob TEXT, nationality TEXT, gender TEXT, wallet TEXT,
-      password_hash TEXT NOT NULL,
-      account_number TEXT UNIQUE,
-      balance REAL DEFAULT 0,
-      status TEXT DEFAULT 'active',
-      payment_id TEXT,
-      created_at INTEGER
-    )`,
-    `CREATE TABLE IF NOT EXISTS transactions (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL,
-      type TEXT NOT NULL,
-      amount REAL NOT NULL,
-      party TEXT, note TEXT, balance_after REAL, date INTEGER
-    )`,
-    `CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions(user_id, date DESC)`
-  ], 'write');
-  const admin = await db.execute({ sql: 'SELECT id FROM users WHERE email = ?', args: [ADMIN_EMAIL] });
-  if (!admin.rows.length) {
-    const hash = bcrypt.hashSync(process.env.ADMIN_PASS, 10);
-    await db.execute({
-      sql: `INSERT INTO users (id, full_name, email, password_hash, wallet, account_number, status, created_at)
-            VALUES ('admin', 'Bank Administrator', ?, ?, 'PayPal', '1000000000', 'active', ?)`,
-      args: [ADMIN_EMAIL, hash, Date.now()]
-    });
-  }
-  schemaReady = true;
-}
+const ADMIN_PASS = process.env.ADMIN_PASS || 'Blu3Sw1ft!Pengu1n2024';
 
 const hdr = {
   'Content-Type': 'application/json',
@@ -65,28 +24,18 @@ function authUser(event) {
   if (!t) return null;
   try { return jwt.verify(t, JWT_SECRET); } catch { return null; }
 }
-async function newAccountNumber() {
-  for (let i = 0; i < 20; i++) {
-    const n = String(Math.floor(1000000000 + Math.random() * 9000000000));
-    const r = await db.execute({ sql: 'SELECT 1 FROM users WHERE account_number = ?', args: [n] });
-    if (!r.rows.length) return n;
-  }
-  throw new Error('Could not allocate account number');
-}
 function publicUser(u) {
   return {
-    id: u.id, role: u.id === 'admin' ? 'admin' : 'user', fullName: u.full_name,
+    id: u.id, role: u.id === 'admin' ? 'admin' : 'user', fullName: u.fullName,
     email: u.email, phone: u.phone, dob: u.dob, nationality: u.nationality,
-    gender: u.gender, wallet: u.wallet, accountNumber: u.account_number,
-    balance: u.balance, status: u.status, paymentId: u.payment_id,
-    createdAt: u.created_at
+    gender: u.gender, wallet: u.wallet, accountNumber: u.accountNumber,
+    balance: u.balance, status: u.status, paymentId: u.paymentId,
+    createdAt: u.createdAt
   };
 }
 
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: hdr, body: '' };
-  try { await ensureSchema(); }
-  catch (e) { return err('Database unavailable: ' + e.message, 500); }
 
   const path = (event.path || '').replace(/^\/\.netlify\/functions\/api/, '').replace(/^\/api/, '');
   const method = event.httpMethod;
@@ -94,111 +43,142 @@ exports.handler = async (event) => {
   if (event.body) { try { body = JSON.parse(event.body); } catch {} }
 
   try {
+    const usersStore = getStore('users');
+    const txStore = getStore('transactions');
+
+    // Load all users into memory (small dataset, very fast)
+    const { blobs } = await usersStore.list();
+    const users = [];
+    for (const b of blobs) {
+      const u = await usersStore.get(b.key, { type: 'json' });
+      if (u) users.push(u);
+    }
+
+    // Ensure admin exists
+    let admin = users.find(u => u.id === 'admin');
+    if (!admin) {
+      admin = {
+        id: 'admin', role: 'admin', fullName: 'Bank Administrator',
+        email: ADMIN_EMAIL, phone: '—', dob: '—', nationality: '—', gender: '—',
+        passwordHash: bcrypt.hashSync(ADMIN_PASS, 10),
+        wallet: 'PayPal', accountNumber: '1000000000', balance: 0,
+        status: 'active', createdAt: Date.now()
+      };
+      await usersStore.setJSON('admin', admin);
+      users.push(admin);
+    } else if (admin.email !== ADMIN_EMAIL || !bcrypt.compareSync(ADMIN_PASS, admin.passwordHash || '')) {
+      admin.email = ADMIN_EMAIL;
+      admin.passwordHash = bcrypt.hashSync(ADMIN_PASS, 10);
+      await usersStore.setJSON('admin', admin);
+    }
+
+    const saveUser = async (u) => usersStore.setJSON(u.id, u);
+
+    // ---------- REGISTER ----------
     if (path === '/register' && method === 'POST') {
       const { fullName, email, phone, dob, nationality, gender, wallet, password, paymentId } = body;
       if (!fullName || !email || !password) return err('Missing fields');
       if (!/^PSB-.{9}$/.test(paymentId || '')) return err('Invalid Payment ID');
-      const exists = await db.execute({ sql: 'SELECT 1 FROM users WHERE lower(email) = ?', args: [email.toLowerCase()] });
-      if (exists.rows.length) return err('Email already exists', 409);
-      const hash = await bcrypt.hash(password, 10);
+      if (users.some(u => u.email.toLowerCase() === email.toLowerCase())) return err('Email already exists', 409);
+
       const id = 'id_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      const acct = await newAccountNumber();
-      await db.execute({
-        sql: `INSERT INTO users (id, full_name, email, phone, dob, nationality, gender, wallet, password_hash, account_number, payment_id, created_at)
-              VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-        args: [id, fullName, email.toLowerCase(), phone, dob, nationality, gender, wallet, hash, acct, paymentId, Date.now()]
-      });
-      const u = (await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [id] })).rows[0];
-      return ok({ token: sign(u), user: publicUser(u) });
+      let acct;
+      do { acct = String(Math.floor(1000000000 + Math.random() * 9000000000)); }
+      while (users.some(u => u.accountNumber === acct));
+
+      const user = {
+        id, role: 'user', fullName, email: email.toLowerCase(), phone, dob,
+        nationality, gender, wallet, passwordHash: await bcrypt.hash(password, 10),
+        accountNumber: acct, balance: 0, status: 'active', paymentId, createdAt: Date.now()
+      };
+      await saveUser(user);
+      return ok({ token: sign(user), user: publicUser(user) });
     }
 
+    // ---------- LOGIN ----------
     if (path === '/login' && method === 'POST') {
       const { email, password } = body;
-      const r = await db.execute({ sql: 'SELECT * FROM users WHERE lower(email) = ?', args: [(email || '').toLowerCase()] });
-      const u = r.rows[0];
-      if (!u) return err('Invalid email or password', 401);
+      const u = users.find(x => x.email.toLowerCase() === (email || '').toLowerCase());
+      if (!u || !(await bcrypt.compare(password, u.passwordHash || ''))) return err('Invalid email or password', 401);
       if (u.status === 'frozen') return err('Account frozen', 403);
-      const good = await bcrypt.compare(password, u.password_hash);
-      if (!good) return err('Invalid email or password', 401);
       return ok({ token: sign(u), user: publicUser(u) });
     }
 
+    // ---------- ME ----------
     if (path === '/me' && method === 'GET') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
-      const u = (await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [me.id] })).rows[0];
+      const u = users.find(x => x.id === me.id);
       if (!u) return err('Not found', 404);
-      const tx = (await db.execute({
-        sql: 'SELECT * FROM transactions WHERE user_id = ? ORDER BY date DESC LIMIT 200',
-        args: [u.id]
-      })).rows;
-      return ok({ user: publicUser(u), transactions: tx });
+      const txList = await txStore.get('tx_' + u.id, { type: 'json' }) || [];
+      return ok({ user: publicUser(u), transactions: txList });
     }
 
+    // ---------- SEND ----------
     if (path === '/send' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
       const { to, amount, note } = body;
       const amt = parseFloat(amount);
       if (!(amt > 0)) return err('Invalid amount');
-      const sender = (await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [me.id] })).rows[0];
-      if (sender.balance < amt) return err('Insufficient balance');
-      const rec = (await db.execute({
-        sql: 'SELECT * FROM users WHERE lower(email) = ? OR account_number = ?',
-        args: [(to || '').toLowerCase(), to || '']
-      })).rows[0];
-      if (!rec || rec.id === sender.id || rec.id === 'admin') return err('Recipient not found', 404);
+      const sender = users.find(x => x.id === me.id);
+      if (!sender || sender.balance < amt) return err('Insufficient balance');
+      const rec = users.find(x => x.role !== 'admin' && (x.email.toLowerCase() === (to || '').toLowerCase() || x.accountNumber === to));
+      if (!rec || rec.id === sender.id) return err('Recipient not found', 404);
       if (rec.status === 'frozen') return err('Recipient frozen', 403);
 
+      sender.balance -= amt; rec.balance += amt;
+      await saveUser(sender); await saveUser(rec);
+
       const stamp = Date.now();
-      const txId1 = 't_' + Date.now() + Math.random().toString(36).slice(2);
-      const txId2 = 't_' + Date.now() + Math.random().toString(36).slice(2);
-      await db.batch([
-        { sql: 'UPDATE users SET balance = balance - ? WHERE id = ?', args: [amt, sender.id] },
-        { sql: 'UPDATE users SET balance = balance + ? WHERE id = ?', args: [amt, rec.id] },
-        { sql: `INSERT INTO transactions (id, user_id, type, amount, party, note, balance_after, date)
-                VALUES (?,?, 'sent', ?, ?, ?, ?, ?)`,
-          args: [txId1, sender.id, amt, rec.full_name, note, sender.balance - amt, stamp] },
-        { sql: `INSERT INTO transactions (id, user_id, type, amount, party, note, balance_after, date)
-                VALUES (?,?, 'received', ?, ?, ?, ?, ?)`,
-          args: [txId2, rec.id, amt, sender.full_name, note, rec.balance + amt, stamp] }
-      ], 'write');
+      const sTx = await txStore.get('tx_' + sender.id, { type: 'json' }) || [];
+      sTx.unshift({ id: 't_' + stamp + Math.random().toString(36).slice(2), type: 'sent', amount: amt, party: rec.fullName, note, date: stamp });
+      await txStore.setJSON('tx_' + sender.id, sTx);
+
+      const rTx = await txStore.get('tx_' + rec.id, { type: 'json' }) || [];
+      rTx.unshift({ id: 't_' + stamp + Math.random().toString(36).slice(2), type: 'received', amount: amt, party: sender.fullName, note, date: stamp });
+      await txStore.setJSON('tx_' + rec.id, rTx);
+
       return ok({ ok: true });
     }
 
+    // ---------- ADMIN: users ----------
     if (path === '/admin/users' && method === 'GET') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
-      const r = await db.execute({ sql: "SELECT * FROM users WHERE id != 'admin' ORDER BY created_at DESC" });
-      return ok(r.rows.map(publicUser));
+      return ok(users.filter(u => u.role !== 'admin').sort((a, b) => b.createdAt - a.createdAt).map(publicUser));
     }
 
+    // ---------- ADMIN: fund ----------
     if (path === '/admin/fund' && method === 'POST') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
       const { userId, amount, note } = body;
       const amt = parseFloat(amount);
       if (!(amt > 0)) return err('Invalid amount');
-      const u = (await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [userId] })).rows[0];
+      const u = users.find(x => x.id === userId);
       if (!u) return err('User not found', 404);
-      await db.batch([
-        { sql: 'UPDATE users SET balance = balance + ? WHERE id = ?', args: [amt, userId] },
-        { sql: `INSERT INTO transactions (id, user_id, type, amount, party, note, balance_after, date)
-                VALUES (?,?, 'credit', ?, 'Paymentswiftbank Admin', ?, ?, ?)`,
-          args: ['t_' + Date.now() + Math.random().toString(36).slice(2), userId, amt, note || 'Admin deposit', u.balance + amt, Date.now()] }
-      ], 'write');
+
+      u.balance += amt;
+      await saveUser(u);
+
+      const txList = await txStore.get('tx_' + u.id, { type: 'json' }) || [];
+      txList.unshift({ id: 't_' + Date.now() + Math.random().toString(36).slice(2), type: 'credit', amount: amt, party: 'Paymentswiftbank Admin', note: note || 'Admin deposit', date: Date.now() });
+      await txStore.setJSON('tx_' + u.id, txList);
+
       return ok({ ok: true });
     }
 
+    // ---------- ADMIN: toggle ----------
     if (path === '/admin/toggle' && method === 'POST') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
       const { userId } = body;
-      const u = (await db.execute({ sql: 'SELECT * FROM users WHERE id = ?', args: [userId] })).rows[0];
+      const u = users.find(x => x.id === userId);
       if (!u) return err('Not found', 404);
-      const next = u.status === 'active' ? 'frozen' : 'active';
-      await db.execute({ sql: 'UPDATE users SET status = ? WHERE id = ?', args: [next, userId] });
-      return ok({ status: next });
+      u.status = u.status === 'active' ? 'frozen' : 'active';
+      await saveUser(u);
+      return ok({ status: u.status });
     }
 
     return err('Not found', 404);
