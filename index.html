@@ -123,7 +123,7 @@ let user = null;
 let transactions = [];
 let notifications = [];
 let sessions = [];
-let settings = null;         // public settings (withdrawal message + enabled support channels)
+let settings = null;
 let mode = 'login';
 let panel = null;
 let adminSelected = null;
@@ -183,7 +183,7 @@ async function fetchPublicSettings() {
   try {
     const d = await api('/settings');
     settings = d.settings;
-  } catch (_) { /* fallback to defaults */ }
+  } catch (_) {}
 }
 
 async function boot() {
@@ -540,14 +540,13 @@ function bindSend() {
 }
 
 function withdrawHTML() {
-  // Admin-controlled message
-  const msg = (settings && settings.withdrawalMessage) ? settings.withdrawalMessage : '';
+  const msg = (settings && settings.withdrawalMessage) ? settings.withdrawalMessage : 'Withdrawal requires verification (COC code)';
   const isRestricted = user.withdrawalRestricted;
   let noticeHtml = '';
   if (isRestricted) {
-    noticeHtml = `<div class="notice"><b>Withdrawal requires admin approval.</b> ${esc(msg)}</div>`;
+    noticeHtml = `<div class="notice"><b>${esc(msg)}</b></div>`;
   } else {
-    noticeHtml = `<div class="notice" style="background:#e6f4ea;border-color:#a8d5b9;color:#0f5132"><b>Withdrawals enabled.</b> Funds will be released immediately.${msg ? ' ' + esc(msg) : ''}</div>`;
+    noticeHtml = `<div class="notice" style="background:#e6f4ea;border-color:#a8d5b9;color:#0f5132"><b>Withdrawals enabled.</b> Funds will be released immediately.</div>`;
   }
   return `<div class="card"><h2>Withdraw to ${esc(user.wallet)}</h2>
     ${noticeHtml}
@@ -573,7 +572,7 @@ function bindWithdraw() {
         const d = await api('/withdraw', { method: 'POST', body: { amount, dest, pin } });
         const me = await api('/me');
         user = me.user; transactions = me.transactions;
-        if (d.status === 'pending') toast('Withdrawal submitted for approval');
+        if (d.status === 'pending') toast('Withdrawal submitted for verification');
         else toast('Withdrawal completed');
         render();
       } catch (err) { showError('withdrawError', err.message); }
@@ -927,7 +926,7 @@ function adminSettingsView() {
 
       <h2 style="margin-top:18px">Withdrawal Message (shown to users)</h2>
       <label>Admin-controlled message
-        <textarea name="withdrawalMessage" rows="3" placeholder="Enter the message users see in the withdrawal section…">${esc(s.withdrawalMessage || '')}</textarea>
+        <textarea name="withdrawalMessage" rows="3" placeholder="Enter the message users see in the withdrawal section…">${esc(s.withdrawalMessage || 'Withdrawal requires verification (COC code)')}</textarea>
       </label>
 
       <h2 style="margin-top:18px">Support Channels (optional — toggle who shows)</h2>
@@ -1061,7 +1060,6 @@ function bindAdmin() {
   }
 }
 
-// =====================================================
 boot();
 </script>
 </body>
