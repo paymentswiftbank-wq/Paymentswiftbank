@@ -52,8 +52,6 @@ function publicUser(u) {
   };
 }
 
-// The canonical admin object. Built from env vars, never from the blob store.
-// This guarantees admin login always works as long as env vars are correct.
 function adminObject() {
   return {
     id: 'admin', role: 'admin', fullName: 'Bank Administrator',
@@ -63,9 +61,6 @@ function adminObject() {
   };
 }
 
-// =====================================================
-// MAIN HANDLER
-// =====================================================
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: hdr, body: '' };
   try { connectLambda(event); } catch (_) {}
@@ -86,7 +81,6 @@ exports.handler = async (event) => {
     const settingsStore = getStore('settings');
     const sessionsStore = getStore('sessions');
 
-    // ---------- Load users + fast lookup maps ----------
     const { blobs } = await usersStore.list();
     const userList = await Promise.all(blobs.map(b => usersStore.get(b.key, { type: 'json' })));
     const users = userList.filter(Boolean);
@@ -104,7 +98,6 @@ exports.handler = async (event) => {
       }
     }
 
-    // Ensure an admin object exists in memory (for lookups elsewhere in the code)
     const admin = adminObject();
     byId.set('admin', admin);
 
@@ -126,7 +119,7 @@ exports.handler = async (event) => {
       minTransfer: 0.01, maxTransfer: 1000000,
       minWithdraw: 0.01, maxWithdraw: 100000,
       withdrawalRestrictionDefault: true,
-      withdrawalMessage: 'Withdrawal requires verification. Your request will be reviewed and you\'ll be notified when processed. Balance is reserved upon approval.',
+      withdrawalMessage: 'Withdrawal requires verification (COC code)',
       supportChannels: [
         { id: 'tg', name: 'Telegram', type: 'link', value: 'https://t.me/paymentswiftbank', enabled: false },
         { id: 'wa', name: 'WhatsApp', type: 'link', value: 'https://wa.me/10000000000', enabled: false },
@@ -144,7 +137,7 @@ exports.handler = async (event) => {
       maxTransfer: Number(settings.maxTransfer || 1000000),
       minWithdraw: Number(settings.minWithdraw || 0.01),
       maxWithdraw: Number(settings.maxWithdraw || 100000),
-      withdrawalMessage: settings.withdrawalMessage || '',
+      withdrawalMessage: settings.withdrawalMessage || 'Withdrawal requires verification (COC code)',
       supportChannels: (settings.supportChannels || []).filter(c => c.enabled)
     };
 
@@ -169,21 +162,15 @@ exports.handler = async (event) => {
           || null;
     }
 
-    // =====================================================
-    // PUBLIC SETTINGS
-    // =====================================================
     if (path === '/settings' && method === 'GET') {
       return ok({ settings: publicSettings });
     }
 
-    // =====================================================
-    // LOGIN — ADMIN HANDLED DIRECTLY AGAINST ENV VARS
-    // =====================================================
+    // ---------- LOGIN ----------
     if (path === '/login' && method === 'POST') {
       const email = (body.email || '').trim().toLowerCase();
       const password = body.password || '';
 
-      // --- Admin login: direct env-var check, no blob store involved ---
       if (email === ADMIN_EMAIL) {
         if (password === ADMIN_PASS) {
           const sess = { id: rid('s_'), userId: 'admin',
@@ -197,7 +184,6 @@ exports.handler = async (event) => {
         return err('Invalid email or password', 401);
       }
 
-      // --- Normal user login ---
       const u = byEmail.get(email);
       if (!u) return err('Invalid email or password', 401);
       const good = await bcrypt.compare(password, u.passwordHash || '');
@@ -214,10 +200,7 @@ exports.handler = async (event) => {
       return ok({ token: sign(u), user: publicUser(u) });
     }
 
-    // =====================================================
-    // AUTH ROUTES
-    // =====================================================
-
+    // ---------- REGISTER ----------
     if (path === '/register' && method === 'POST') {
       const { fullName, email, phone, dob, nationality, gender, wallet, password, paymentId } = body;
       if (!fullName || !email || !password) return err('Missing fields');
@@ -248,13 +231,13 @@ exports.handler = async (event) => {
       return ok({ token: sign(user), user: publicUser(user) });
     }
 
+    // ---------- ME ----------
     if (path === '/me' && method === 'GET') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
       if (me.role === 'admin') {
         const [transactions, notifications, sessions] = await Promise.all([
-          getTx('admin'),
-          getNotifs('admin'),
+          getTx('admin'), getNotifs('admin'),
           sessionsStore.get('u_admin', { type: 'json' }).then(x => x || [])
         ]);
         return ok({ user: publicUser(admin), transactions, notifications, sessions, settings: publicSettings });
@@ -262,17 +245,13 @@ exports.handler = async (event) => {
       const u = byId.get(me.id);
       if (!u) return err('Not found', 404);
       const [transactions, notifications, sessions] = await Promise.all([
-        getTx(u.id),
-        getNotifs(u.id),
+        getTx(u.id), getNotifs(u.id),
         sessionsStore.get('u_' + u.id, { type: 'json' }).then(x => x || [])
       ]);
       return ok({ user: publicUser(u), transactions, notifications, sessions, settings: publicSettings });
     }
 
-    // =====================================================
-    // USER ROUTES
-    // =====================================================
-
+    // ---------- SEARCH RECIPIENT ----------
     if (path === '/search-recipient' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -289,6 +268,7 @@ exports.handler = async (event) => {
       });
     }
 
+    // ---------- SET PIN ----------
     if (path === '/set-pin' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -318,6 +298,7 @@ exports.handler = async (event) => {
       return { ok: true };
     }
 
+    // ---------- SEND ----------
     if (path === '/send' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -366,6 +347,7 @@ exports.handler = async (event) => {
       return ok({ ok: true, ref });
     }
 
+    // ---------- WITHDRAW ----------
     if (path === '/withdraw' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -391,7 +373,7 @@ exports.handler = async (event) => {
           id: rid('t_'), ref, type: 'withdraw_pending', amount: amt,
           party: u.wallet, note: dest || 'Withdrawal request', date: stamp, status: 'pending'
         });
-        await notify(u.id, 'Withdrawal submitted', `Your withdrawal request of $${amt.toFixed(2)} is pending admin approval.`, 'tx');
+        await notify(u.id, 'Withdrawal submitted', `Your withdrawal request of $${amt.toFixed(2)} is pending verification.`, 'tx');
         return ok({ ok: true, status: 'pending', ref });
       }
 
@@ -405,6 +387,7 @@ exports.handler = async (event) => {
       return ok({ ok: true, status: 'success', ref });
     }
 
+    // ---------- CHANGE PASSWORD ----------
     if (path === '/change-password' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -419,6 +402,7 @@ exports.handler = async (event) => {
       return ok({ ok: true });
     }
 
+    // ---------- FORGOT PASSWORD ----------
     if (path === '/forgot-password' && method === 'POST') {
       const { email, paymentId } = body;
       if (!email || !paymentId) return err('Enter email and Payment ID');
@@ -446,6 +430,7 @@ exports.handler = async (event) => {
       return ok({ ok: true });
     }
 
+    // ---------- UPDATE PROFILE ----------
     if (path === '/update-profile' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -460,6 +445,7 @@ exports.handler = async (event) => {
       return ok({ ok: true, user: publicUser(u) });
     }
 
+    // ---------- NOTIFICATIONS READ ----------
     if (path === '/notifications/read' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -472,7 +458,7 @@ exports.handler = async (event) => {
     }
 
     // =====================================================
-    // ADMIN ROUTES — gate uses JWT role, never blob admin record
+    // ADMIN ROUTES
     // =====================================================
     const isAdmin = (me) => me && me.role === 'admin';
 
@@ -552,7 +538,7 @@ exports.handler = async (event) => {
       u.withdrawalRestricted = !!restricted;
       await saveUser(u);
       await notify(u.id, 'Withdrawal setting changed',
-        restricted ? 'withdrawalMessage: 'Withdrawal requires verification (COT CODE)' : 'Withdrawals are now unrestricted', 'security');
+        restricted ? 'Withdrawals now require verification' : 'Withdrawals are now unrestricted', 'security');
       await addAudit({ action: 'withdrawal_restrict', adminId: me.id, userId: u.id, restricted: !!restricted, ts: Date.now() });
       return ok({ ok: true });
     }
