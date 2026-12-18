@@ -123,9 +123,11 @@ let user = null;
 let transactions = [];
 let notifications = [];
 let sessions = [];
+let settings = null;         // public settings (withdrawal message + enabled support channels)
 let mode = 'login';
 let panel = null;
 let adminSelected = null;
+let adminSelectedTransactions = null;
 let adminUsers = [];
 let adminStats = null;
 let adminTransactions = [];
@@ -134,8 +136,6 @@ let adminSettings = null;
 let adminTab = 'overview';
 let pendingPaymentId = null;
 let recipientPreview = null;
-let lastSearchResults = [];
-let settingsRefresh = null;
 
 async function api(path, opts = {}) {
   const res = await fetch(API + path, {
@@ -179,11 +179,20 @@ function askPin(title, onOk) {
   };
 }
 
+async function fetchPublicSettings() {
+  try {
+    const d = await api('/settings');
+    settings = d.settings;
+  } catch (_) { /* fallback to defaults */ }
+}
+
 async function boot() {
+  await fetchPublicSettings();
   if (token) {
     try {
       const d = await api('/me');
       user = d.user; transactions = d.transactions; notifications = d.notifications || []; sessions = d.sessions || [];
+      if (d.settings) settings = d.settings;
       if (user.role === 'admin') await loadAdminData();
     } catch { token = null; localStorage.removeItem('psb_token'); }
   }
@@ -192,11 +201,14 @@ async function boot() {
 
 async function loadAdminData() {
   try {
-    adminUsers = await api('/admin/users');
-    adminStats = await api('/admin/stats');
-    adminTransactions = await api('/admin/transactions');
-    adminAudit = await api('/admin/audit');
-    adminSettings = await api('/admin/settings');
+    const [u, s, t, a, st] = await Promise.all([
+      api('/admin/users'),
+      api('/admin/stats'),
+      api('/admin/transactions'),
+      api('/admin/audit'),
+      api('/admin/settings')
+    ]);
+    adminUsers = u; adminStats = s; adminTransactions = t; adminAudit = a; adminSettings = st;
   } catch (e) { console.error(e); }
 }
 
@@ -299,6 +311,7 @@ async function onLogin(e) {
     transactions = me.transactions;
     notifications = me.notifications || [];
     sessions = me.sessions || [];
+    if (me.settings) settings = me.settings;
     panel = null;
     if (user.role === 'admin') await loadAdminData();
     render();
@@ -450,8 +463,8 @@ function renderPanel() {
   if (panel === 'send') { el.innerHTML = sendHTML(); bindSend(); }
   else if (panel === 'receive') { el.innerHTML = receiveHTML(); }
   else if (panel === 'withdraw') { el.innerHTML = withdrawHTML(); bindWithdraw(); }
-  else if (panel === 'history') { el.innerHTML = historyHTML(); }
-  else if (panel === 'profile') { el.innerHTML = profileHTML(); }
+  else if (panel === 'history') { el.innerHTML = historyHTML(); bindHistory(); }
+  else if (panel === 'profile') { el.innerHTML = profileHTML(); bindProfile(); }
   else if (panel === 'security') { el.innerHTML = securityHTML(); bindSecurity(); }
   else if (panel === 'support') { el.innerHTML = supportHTML(); }
   else if (panel === 'notifications') { el.innerHTML = notificationsHTML(); bindNotifications(); }
@@ -459,9 +472,10 @@ function renderPanel() {
 
 function receiveHTML() {
   return `<div class="card"><h2>Receive Money</h2>
-    <p class="muted">Share your Payment ID with others so they can send you money instantly.</p>
+    <p class="muted">Share your Payment ID, account number, or email with others so they can send you money instantly.</p>
     <div class="kv"><span class="k">Your Payment ID</span><span class="v" style="font-family:monospace;font-size:15px">${esc(user.paymentId)}</span></div>
     <div class="kv"><span class="k">Your Account Number</span><span class="v">${user.accountNumber}</span></div>
+    <div class="kv"><span class="k">Your Email</span><span class="v">${esc(user.email)}</span></div>
     <div class="kv"><span class="k">Full Name</span><span class="v">${esc(user.fullName)}</span></div>
     <div style="margin-top:16px"><button class="btn primary block" data-copy="${esc(user.paymentId)}">Copy Payment ID</button></div>
   </div>`;
@@ -469,10 +483,10 @@ function receiveHTML() {
 
 function sendHTML() {
   return `<div class="card"><h2>Send Money</h2>
-    <p class="muted">Enter the recipient's <b>Payment ID</b> (PSB-XXXXXXXXX) or account number to verify, then confirm the transfer.</p>
+    <p class="muted">Enter the recipient's <b>Payment ID</b> (PSB-XXXXXXXXX), <b>account number</b>, or <b>email address</b> to verify, then confirm the transfer.</p>
     <form id="sendForm" class="form" autocomplete="off">
-      <label>Recipient Payment ID or account number
-        <input name="to" required placeholder="PSB-XXXXXXXXX or 1000000001">
+      <label>Recipient Payment ID, account number, or email
+        <input name="to" required placeholder="PSB-XXXXXXXXX / 1000000001 / user@email.com">
       </label>
       <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></label>
       <label>Note (optional)<input name="note" placeholder="What's it for?"></label>
@@ -489,12 +503,14 @@ function bindSend() {
   document.getElementById('verifyRecipient').onclick = async () => {
     const to = form.to.value.trim(); if (!to) return showError('sendError', 'Enter a recipient first');
     try {
-      const d = await api('/search-recipient', { method: 'POST', body: { paymentId: to } });
+      const d = await api('/search-recipient', { method: 'POST', body: { query: to } });
       recipientPreview = d.recipient;
       document.getElementById('recipientInfo').innerHTML = `
         <div class="card" style="margin:0;padding:14px;background:var(--b50)">
           <div class="detail-row"><span class="k" style="color:var(--muted)">Recipient name</span><span><b>${esc(d.recipient.fullName)}</b></span></div>
-          <div class="detail-row"><span style="color:var(--muted)">Payment ID</span><span style="font-family:monospace">${esc(d.recipient.paymentId)}</span></div>
+          <div class="detail-row"><span style="color:var(--muted)">Payment ID</span><span style="font-family:monospace">${esc(d.recipient.paymentId || '—')}</span></div>
+          <div class="detail-row"><span style="color:var(--muted)">Account number</span><span>${esc(d.recipient.accountNumber || '—')}</span></div>
+          <div class="detail-row"><span style="color:var(--muted)">Email</span><span>${esc(d.recipient.email || '—')}</span></div>
           <div class="detail-row"><span style="color:var(--muted)">Status</span><span><span class="pill ${d.recipient.status}">${d.recipient.status}</span></span></div>
         </div>`;
       document.getElementById('sendBtn').disabled = false;
@@ -513,7 +529,7 @@ function bindSend() {
     if (!user.hasPin) { toast('Please set your transaction PIN in Security settings first.', 'err'); panel = 'security'; renderPanel(); return; }
     askPin('Confirm Transfer', async pin => {
       try {
-        const d = await api('/send', { method: 'POST', body: { to: recipientPreview.paymentId, amount, note, pin } });
+        const d = await api('/send', { method: 'POST', body: { to: form.to.value.trim(), amount, note, pin } });
         const me = await api('/me');
         user = me.user; transactions = me.transactions; notifications = me.notifications;
         toast('Sent ' + money(amount) + ' • Ref ' + d.ref);
@@ -524,9 +540,17 @@ function bindSend() {
 }
 
 function withdrawHTML() {
-  const logo = walletLogo(user.wallet);
+  // Admin-controlled message
+  const msg = (settings && settings.withdrawalMessage) ? settings.withdrawalMessage : '';
+  const isRestricted = user.withdrawalRestricted;
+  let noticeHtml = '';
+  if (isRestricted) {
+    noticeHtml = `<div class="notice"><b>Withdrawal requires admin approval.</b> ${esc(msg)}</div>`;
+  } else {
+    noticeHtml = `<div class="notice" style="background:#e6f4ea;border-color:#a8d5b9;color:#0f5132"><b>Withdrawals enabled.</b> Funds will be released immediately.${msg ? ' ' + esc(msg) : ''}</div>`;
+  }
   return `<div class="card"><h2>Withdraw to ${esc(user.wallet)}</h2>
-    ${user.withdrawalRestricted ? `<div class="notice"><b>Withdrawal requires admin approval.</b> Your request will be reviewed and you'll be notified when processed. Balance is reserved upon approval.</div>` : `<div class="notice" style="background:#e6f4ea;border-color:#a8d5b9;color:#0f5132"><b>Withdrawals enabled.</b> Funds will be released immediately.</div>`}
+    ${noticeHtml}
     <form id="withdrawForm" class="form" autocomplete="off">
       <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></label>
       <label>Account / tag on ${esc(user.wallet)} (optional)<input name="dest" placeholder="e.g. your email or $tag"></label>
@@ -559,7 +583,15 @@ function bindWithdraw() {
 
 function historyHTML() {
   if (!transactions.length) return `<div class="card"><h2>Transaction History</h2><div class="empty">No transactions yet.</div></div>`;
-  const rows = transactions.map(t => {
+  return `<div class="card"><h2>Transaction History <button class="btn tiny" id="downloadTx">Download CSV</button></h2>
+    <div class="panel-actions" style="margin-bottom:10px">
+      <input type="text" class="search-input" id="txSearch" placeholder="Search by name, Payment ID, ref or note…" style="flex:1;min-width:200px">
+    </div>
+    <div id="txList">${txRows(transactions)}</div></div>`;
+}
+
+function txRows(list) {
+  return list.map(t => {
     const isOut = ['sent','withdraw','withdraw_pending','withdraw_rejected'].includes(t.type);
     const isPend = t.status === 'pending';
     const cls = isPend ? 'pend' : (isOut ? 'out' : 'in');
@@ -572,16 +604,32 @@ function historyHTML() {
       <div class="tx-note">${esc(t.note || '')} · ${fmtDate(t.date)}${t.ref ? ' · '+t.ref : ''}
       ${t.status && t.status !== 'success' ? `<span class="pill ${t.status}" style="margin-left:6px">${t.status}</span>` : ''}</div></div></div>
       <div class="tx-amt ${cls==='in'?'in':'out'}">${sign}${money(t.amount)}</div></div>`;
-  }).join('');
-  return `<div class="card"><h2>Transaction History <button class="btn tiny" id="downloadTx">Download CSV</button></h2>
-    <div class="panel-actions" style="margin-bottom:10px">
-      <input type="text" class="search-input" id="txSearch" placeholder="Search by name, Payment ID, ref or note…" style="flex:1;min-width:200px">
-    </div>
-    <div id="txList">${rows}</div></div>`;
+  }).join('') || '<div class="empty">No transactions.</div>';
+}
+
+function bindHistory() {
+  const search = document.getElementById('txSearch');
+  if (search) search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    const filtered = transactions.filter(t =>
+      (t.party||'').toLowerCase().includes(q) || (t.ref||'').toLowerCase().includes(q) ||
+      (t.note||'').toLowerCase().includes(q) || (t.type||'').toLowerCase().includes(q));
+    document.getElementById('txList').innerHTML = txRows(filtered);
+  };
+  const dl = document.getElementById('downloadTx');
+  if (dl) dl.onclick = () => {
+    const rows = [['Ref','Date','Type','Amount','Party','Note','Status']];
+    transactions.forEach(t => rows.push([t.ref||t.id, new Date(t.date).toISOString(), t.type, t.amount, t.party||'', t.note||'', t.status||'']));
+    const csv = rows.map(r => r.map(c => '"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+    const blob = new Blob([csv], {type:'text/csv'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'my-transactions.csv'; a.click();
+    URL.revokeObjectURL(url);
+  };
 }
 
 function profileHTML() {
-  const u = user; const logo = walletLogo(u.wallet);
+  const u = user;
   const avatar = u.avatarUrl ? `<img src="${esc(u.avatarUrl)}" style="width:70px;height:70px;border-radius:50%;object-fit:cover;margin:0 auto;display:block" onerror="this.style.display='none'">` : `<div style="width:70px;height:70px;border-radius:50%;background:var(--b100);display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:800;color:var(--b700);margin:0 auto">${esc((u.fullName||'?')[0])}</div>`;
   return `<div class="card"><h2>Profile</h2>
     <div style="text-align:center;margin-bottom:16px">${avatar}</div>
@@ -602,8 +650,24 @@ function profileHTML() {
       <div class="kv"><span class="k">Status</span><span class="v"><span class="pill ${u.status}">${u.status}</span></span></div>
       <div class="kv"><span class="k">Member since</span><span class="v">${fmtDate(u.createdAt)}</span></div>
     </div>
-    <script>document.getElementById('profileForm').onsubmit=async(e)=>{e.preventDefault();const f=e.target;try{const d=await api('/update-profile',{method:'POST',body:{fullName:f.fullName.value.trim(),phone:f.phone.value.trim(),avatarUrl:f.avatarUrl.value.trim()}});const me=await api('/me');user=me.user;transactions=me.transactions;notifications=me.notifications;toast('Profile updated');render();}catch(err){showError('profileError',err.message);}};<\/script>
   </div>`;
+}
+
+function bindProfile() {
+  const form = document.getElementById('profileForm');
+  if (form) form.onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const d = await api('/update-profile', { method: 'POST', body: {
+        fullName: form.fullName.value.trim(),
+        phone: form.phone.value.trim(),
+        avatarUrl: form.avatarUrl.value.trim()
+      }});
+      const me = await api('/me');
+      user = me.user; transactions = me.transactions; notifications = me.notifications;
+      toast('Profile updated'); render();
+    } catch (err) { showError('profileError', err.message); }
+  };
 }
 
 function securityHTML() {
@@ -656,12 +720,24 @@ function bindSecurity() {
 }
 
 function supportHTML() {
+  const channels = (settings && settings.supportChannels) || [];
+  if (!channels.length) {
+    return `<div class="card"><h2>Customer Support</h2>
+      <div class="empty">Support is currently disabled. Please check back later.</div>
+    </div>`;
+  }
+  const rows = channels.map(c => {
+    if (c.type === 'link') {
+      return `<div class="kv"><span class="k">🔗 ${esc(c.name)}</span><span class="v"><a href="${esc(c.value)}" target="_blank" class="link">Open</a></span></div>`;
+    }
+    if (c.type === 'email') {
+      return `<div class="kv"><span class="k">📧 ${esc(c.name)}</span><span class="v"><a href="mailto:${esc(c.value)}" class="link">${esc(c.value)}</a></span></div>`;
+    }
+    return `<div class="kv"><span class="k">${esc(c.name)}</span><span class="v">${esc(c.value)}</span></div>`;
+  }).join('');
   return `<div class="card"><h2>Customer Support</h2>
     <p class="muted">Reach us through any of these channels:</p>
-    <div class="kv"><span class="k">💬 Telegram</span><span class="v"><a href="https://t.me/paymentswiftbank" target="_blank" class="link">@paymentswiftbank</a></span></div>
-    <div class="kv"><span class="k">📱 WhatsApp</span><span class="v"><a href="https://wa.me/10000000000" target="_blank" class="link">Chat Now</a></span></div>
-    <div class="kv"><span class="k">💚 Zangi</span><span class="v">paymentswiftbank</span></div>
-    <div class="kv"><span class="k">📧 Email</span><span class="v"><a href="mailto:support@paymentswiftbank.com" class="link">support@paymentswiftbank.com</a></span></div>
+    ${rows}
   </div>`;
 }
 
@@ -821,6 +897,18 @@ function adminAuditView() {
 
 function adminSettingsView() {
   const s = adminSettings || {};
+  const channels = s.supportChannels || [];
+  const channelRows = channels.map((c, i) => `
+    <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;align-items:center;background:var(--b50);padding:10px;border-radius:10px">
+      <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--muted);min-width:90px">
+        <input type="checkbox" name="sc_enabled_${i}" ${c.enabled ? 'checked' : ''} style="width:auto;margin:0"> Visible
+      </label>
+      <input name="sc_name_${i}" value="${esc(c.name)}" placeholder="Name" style="flex:1;min-width:90px">
+      <select name="sc_type_${i}" style="flex:1;min-width:80px">
+        ${['link','email','text'].map(t => `<option value="${t}" ${c.type===t?'selected':''}>${t}</option>`).join('')}
+      </select>
+      <input name="sc_value_${i}" value="${esc(c.value)}" placeholder="URL / email / username" style="flex:2;min-width:160px">
+    </div>`).join('');
   return `<div class="card"><h2>Platform Settings</h2>
     <form id="settingsForm" class="form" autocomplete="off">
       <div class="grid2">
@@ -835,9 +923,16 @@ function adminSettingsView() {
         <label>Min withdrawal<input name="minWithdraw" type="number" step="0.01" value="${s.minWithdraw || 0.01}"></label>
         <label>Max withdrawal<input name="maxWithdraw" type="number" step="0.01" value="${s.maxWithdraw || 100000}"></label>
       </div>
-      <label><input type="checkbox" name="withdrawalRestrictionDefault" ${s.withdrawalRestrictionDefault !== false ? 'checked' : ''} style="width:auto;margin-right:6px"> Require admin approval for new users' withdrawals</label>
-      <h2 style="margin-top:16px">Support Channels</h2>
-      <div id="supportChannels"></div>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="withdrawalRestrictionDefault" ${s.withdrawalRestrictionDefault !== false ? 'checked' : ''} style="width:auto;margin:0"> Require admin approval for new users' withdrawals</label>
+
+      <h2 style="margin-top:18px">Withdrawal Message (shown to users)</h2>
+      <label>Admin-controlled message
+        <textarea name="withdrawalMessage" rows="3" placeholder="Enter the message users see in the withdrawal section…">${esc(s.withdrawalMessage || '')}</textarea>
+      </label>
+
+      <h2 style="margin-top:18px">Support Channels (optional — toggle who shows)</h2>
+      <p class="muted" style="margin-bottom:10px">Uncheck any channel to hide it from users. If all are unchecked, users see "Support is currently disabled."</p>
+      <div id="supportChannels">${channelRows}</div>
       <div class="error" id="settingsError"></div>
       <button class="btn primary block" type="submit">Save Settings</button>
     </form>
@@ -863,7 +958,6 @@ function bindAdmin() {
     } catch (e) { toast('Export failed', 'err'); }
   };
 
-  // User actions
   document.querySelectorAll('[data-fund]').forEach(btn => btn.onclick = () => {
     adminSelected = adminUsers.find(u => u.id === btn.dataset.fund); render();
   });
@@ -885,7 +979,6 @@ function bindAdmin() {
   const closeDet = document.getElementById('closeDetail');
   if (closeDet) closeDet.onclick = () => { adminSelected = null; render(); };
 
-  // Fund quick buttons
   document.querySelectorAll('[data-quick]').forEach(btn => btn.onclick = () => {
     const input = document.querySelector('#fundForm input[name="amount"]'); if (input) { input.value = btn.dataset.quick; input.focus(); }
   });
@@ -903,7 +996,6 @@ function bindAdmin() {
     } catch (err) { showError('fundError', err.message); }
   };
 
-  // Withdrawal approve/reject
   document.querySelectorAll('[data-approve]').forEach(btn => btn.onclick = async () => {
     try { await api('/admin/withdrawal-action', { method: 'POST', body: { userId: btn.dataset.approve, txId: btn.dataset.tx, action: 'approve' } });
       await loadAdminData(); render(); toast('Withdrawal approved');
@@ -915,7 +1007,6 @@ function bindAdmin() {
     } catch (e) { toast(e.message, 'err'); }
   });
 
-  // Transaction filter
   const tf = document.getElementById('txFilter');
   if (tf) tf.oninput = () => {
     const q = tf.value.trim().toLowerCase();
@@ -926,7 +1017,6 @@ function bindAdmin() {
     document.getElementById('txTableBody').innerHTML = adminTxRows(filtered);
   };
 
-  // Search users
   const as = document.getElementById('adminSearch');
   if (as) as.oninput = () => {
     const q = as.value.trim().toLowerCase();
@@ -939,19 +1029,17 @@ function bindAdmin() {
       '<div class="empty">No matches</div>';
   };
 
-  // Settings
   const sf = document.getElementById('settingsForm');
   if (sf) {
-    // Render support channels
-    const sc = adminSettings?.supportChannels || [];
-    document.getElementById('supportChannels').innerHTML = sc.map((c, i) => `
-      <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-        <input name="sc_name_${i}" value="${esc(c.name)}" placeholder="Name" style="flex:1;min-width:100px">
-        <input name="sc_type_${i}" value="${esc(c.type)}" placeholder="link|email|text" style="flex:1;min-width:80px">
-        <input name="sc_value_${i}" value="${esc(c.value)}" placeholder="URL / email / username" style="flex:2;min-width:180px">
-      </div>`).join('');
     sf.onsubmit = async e => {
       e.preventDefault();
+      const chans = (adminSettings?.supportChannels || []).map((c, i) => ({
+        id: c.id,
+        name: sf['sc_name_'+i]?.value || c.name,
+        type: sf['sc_type_'+i]?.value || c.type,
+        value: sf['sc_value_'+i]?.value || c.value,
+        enabled: !!sf['sc_enabled_'+i]?.checked
+      }));
       const update = {
         platformName: sf.platformName.value,
         transferFee: parseFloat(sf.transferFee.value) || 0,
@@ -960,58 +1048,21 @@ function bindAdmin() {
         minWithdraw: parseFloat(sf.minWithdraw.value) || 0,
         maxWithdraw: parseFloat(sf.maxWithdraw.value) || 100000,
         withdrawalRestrictionDefault: sf.withdrawalRestrictionDefault.checked,
-        supportChannels: (adminSettings?.supportChannels || []).map((c, i) => ({
-          id: c.id, name: sf['sc_name_'+i]?.value || c.name,
-          type: sf['sc_type_'+i]?.value || c.type,
-          value: sf['sc_value_'+i]?.value || c.value,
-          enabled: true
-        }))
+        withdrawalMessage: sf.withdrawalMessage.value,
+        supportChannels: chans
       };
       try {
         await api('/admin/settings', { method: 'POST', body: update });
-        await loadAdminData(); render(); toast('Settings saved');
+        await loadAdminData();
+        await fetchPublicSettings();
+        render(); toast('Settings saved');
       } catch (err) { showError('settingsError', err.message); }
     };
   }
 }
 
 // =====================================================
-let adminSelectedTransactions = null;
 boot();
-
-// Re-attach history search on tab switch
-document.addEventListener('input', e => {
-  if (e.target.id === 'txSearch') {
-    const q = e.target.value.trim().toLowerCase();
-    const container = document.getElementById('txList');
-    if (container && transactions) {
-      container.innerHTML = transactions.filter(t =>
-        (t.party||'').toLowerCase().includes(q) || (t.ref||'').toLowerCase().includes(q) ||
-        (t.note||'').toLowerCase().includes(q) || (t.type||'').toLowerCase().includes(q)
-      ).map(t => {
-        const isOut = ['sent','withdraw','withdraw_pending','withdraw_rejected'].includes(t.type);
-        const isPend = t.status === 'pending';
-        const cls = isPend ? 'pend' : (isOut ? 'out' : 'in');
-        return `<div class="tx"><div class="tx-left"><div class="tx-icon ${cls}">${isOut?'↑':'↓'}</div><div style="min-width:0">
-          <div class="tx-name">${isOut?'To ':'From '}${esc(t.party||'—')}</div>
-          <div class="tx-note">${esc(t.note||'')} · ${fmtDate(t.date)}${t.ref?' · '+t.ref:''}</div></div></div>
-          <div class="tx-amt ${isOut?'out':'in'}">${isOut?'−':'+'}${money(t.amount)}</div></div>`;
-      }).join('');
-    }
-  }
-});
-
-document.addEventListener('click', e => {
-  if (e.target && e.target.id === 'downloadTx') {
-    const rows = [['Ref','Date','Type','Amount','Party','Note','Status']];
-    transactions.forEach(t => rows.push([t.ref||t.id, new Date(t.date).toISOString(), t.type, t.amount, t.party||'', t.note||'', t.status||'']));
-    const csv = rows.map(r => r.map(c => '"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
-    const blob = new Blob([csv], {type:'text/csv'});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a'); a.href = url; a.download = 'my-transactions.csv'; a.click();
-    URL.revokeObjectURL(url);
-  }
-});
 </script>
 </body>
 </html>
