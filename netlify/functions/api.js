@@ -37,7 +37,6 @@ function publicUser(u) {
   };
 }
 
-// Default (eventual) consistency — works with connectLambda in Lambda compat mode
 function makeStores() {
   return {
     usersStore: getStore('users'),
@@ -47,8 +46,6 @@ function makeStores() {
 
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: hdr, body: '' };
-
-  // ★ Required for Blobs to receive siteID + token in Lambda compat mode
   try { connectLambda(event); } catch (_) {}
 
   const path = (event.path || '')
@@ -62,7 +59,6 @@ exports.handler = async (event) => {
   try {
     const { usersStore, txStore } = makeStores();
 
-    // ---------- Load all users ----------
     const { blobs } = await usersStore.list();
     const users = [];
     for (const b of blobs) {
@@ -70,7 +66,7 @@ exports.handler = async (event) => {
       if (u) users.push(u);
     }
 
-    // ---------- Ensure admin exists and is up to date ----------
+    // Ensure admin exists and is up to date
     let admin = users.find(u => u.id === 'admin');
     if (!admin) {
       admin = {
@@ -96,7 +92,7 @@ exports.handler = async (event) => {
     const getTx    = async (uid) => (await txStore.get('tx_' + uid, { type: 'json' })) || [];
     const saveTx   = (uid, list) => txStore.setJSON('tx_' + uid, list);
 
-    // ---------- REGISTER ----------
+    // REGISTER
     if (path === '/register' && method === 'POST') {
       const { fullName, email, phone, dob, nationality, gender, wallet, password, paymentId } = body;
       if (!fullName || !email || !password) return err('Missing fields');
@@ -121,7 +117,7 @@ exports.handler = async (event) => {
       return ok({ token: sign(user), user: publicUser(user) });
     }
 
-    // ---------- LOGIN ----------
+    // LOGIN
     if (path === '/login' && method === 'POST') {
       const { email, password } = body;
       const u = users.find(x => x.email && x.email.toLowerCase() === (email || '').toLowerCase());
@@ -132,7 +128,7 @@ exports.handler = async (event) => {
       return ok({ token: sign(u), user: publicUser(u) });
     }
 
-    // ---------- ME ----------
+    // ME
     if (path === '/me' && method === 'GET') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -142,7 +138,22 @@ exports.handler = async (event) => {
       return ok({ user: publicUser(u), transactions });
     }
 
-    // ---------- SEND ----------
+    // CHANGE PASSWORD
+    if (path === '/change-password' && method === 'POST') {
+      const me = authUser(event);
+      if (!me) return err('Unauthorized', 401);
+      const u = users.find(x => x.id === me.id);
+      if (!u) return err('Not found', 404);
+      const { current, next } = body;
+      if (!next || next.length < 6) return err('New password must be at least 6 characters');
+      const good = await bcrypt.compare(current || '', u.passwordHash || '');
+      if (!good) return err('Current password is incorrect', 403);
+      u.passwordHash = await bcrypt.hash(next, 10);
+      await saveUser(u);
+      return ok({ ok: true });
+    }
+
+    // SEND
     if (path === '/send' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -152,7 +163,8 @@ exports.handler = async (event) => {
 
       const sender = users.find(x => x.id === me.id);
       if (!sender) return err('Sender not found', 404);
-      if (sender.balance < amt) return err('Insufficient balance');
+      if (sender.status === 'frozen') return err('Your account is frozen', 403);
+      if (Number(sender.balance) < amt) return err('Insufficient balance');
 
       const rec = users.find(x =>
         x.role !== 'admin' && x.id !== sender.id &&
@@ -178,7 +190,7 @@ exports.handler = async (event) => {
       return ok({ ok: true });
     }
 
-    // ---------- ADMIN: users ----------
+    // ADMIN: users
     if (path === '/admin/users' && method === 'GET') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
@@ -189,7 +201,21 @@ exports.handler = async (event) => {
       return ok(list);
     }
 
-    // ---------- ADMIN: fund ----------
+    // ADMIN: all transactions
+    if (path === '/admin/transactions' && method === 'GET') {
+      const me = authUser(event);
+      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      const all = [];
+      for (const u of users) {
+        if (u.role === 'admin' || u.id === 'admin') continue;
+        const list = await getTx(u.id);
+        for (const t of list) all.push({ ...t, userName: u.fullName, userEmail: u.email });
+      }
+      all.sort((a, b) => b.date - a.date);
+      return ok(all.slice(0, 200));
+    }
+
+    // ADMIN: fund
     if (path === '/admin/fund' && method === 'POST') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
@@ -216,7 +242,7 @@ exports.handler = async (event) => {
       return ok({ ok: true, newBalance: u.balance });
     }
 
-    // ---------- ADMIN: toggle freeze ----------
+    // ADMIN: toggle freeze
     if (path === '/admin/toggle' && method === 'POST') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
