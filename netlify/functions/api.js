@@ -2,9 +2,9 @@ const { getStore, connectLambda } = require('@netlify/blobs');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
-const JWT_SECRET   = process.env.JWT_SECRET   || 'change-this-secret-please';
-const ADMIN_EMAIL  = process.env.ADMIN_EMAIL  || 'stevenowen818283@gmail.com';
-const ADMIN_PASS   = process.env.ADMIN_PASS   || 'Blu3Sw1ft!Pengu1n2024';
+const JWT_SECRET  = process.env.JWT_SECRET  || 'change-this-secret-please';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'stevenowen818283@gmail.com';
+const ADMIN_PASS  = process.env.ADMIN_PASS  || 'Blu3Sw1ft!Pengu1n2024';
 
 const hdr = {
   'Content-Type': 'application/json',
@@ -37,24 +37,18 @@ function publicUser(u) {
   };
 }
 
+// Default (eventual) consistency — works with connectLambda in Lambda compat mode
 function makeStores() {
-  try {
-    return {
-      usersStore: getStore({ name: 'users', consistency: 'strong' }),
-      txStore:    getStore({ name: 'transactions', consistency: 'strong' })
-    };
-  } catch {
-    return {
-      usersStore: getStore('users'),
-      txStore:    getStore('transactions')
-    };
-  }
+  return {
+    usersStore: getStore('users'),
+    txStore:    getStore('transactions')
+  };
 }
 
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: hdr, body: '' };
 
-  // ★ THIS IS THE KEY LINE THAT FIXES BLOBS IN LAMBDA COMPAT MODE
+  // ★ Required for Blobs to receive siteID + token in Lambda compat mode
   try { connectLambda(event); } catch (_) {}
 
   const path = (event.path || '')
@@ -68,7 +62,7 @@ exports.handler = async (event) => {
   try {
     const { usersStore, txStore } = makeStores();
 
-    /* ---------- Load all users ---------- */
+    // ---------- Load all users ----------
     const { blobs } = await usersStore.list();
     const users = [];
     for (const b of blobs) {
@@ -76,7 +70,7 @@ exports.handler = async (event) => {
       if (u) users.push(u);
     }
 
-    /* ---------- Ensure admin exists & is up to date ---------- */
+    // ---------- Ensure admin exists and is up to date ----------
     let admin = users.find(u => u.id === 'admin');
     if (!admin) {
       admin = {
@@ -90,8 +84,8 @@ exports.handler = async (event) => {
       users.push(admin);
     } else {
       let changed = false;
-      if (admin.role !== 'admin')               { admin.role = 'admin'; changed = true; }
-      if (admin.email !== ADMIN_EMAIL)          { admin.email = ADMIN_EMAIL; changed = true; }
+      if (admin.role !== 'admin')  { admin.role = 'admin'; changed = true; }
+      if (admin.email !== ADMIN_EMAIL) { admin.email = ADMIN_EMAIL; changed = true; }
       if (!admin.passwordHash || !bcrypt.compareSync(ADMIN_PASS, admin.passwordHash)) {
         admin.passwordHash = bcrypt.hashSync(ADMIN_PASS, 10); changed = true;
       }
@@ -102,7 +96,7 @@ exports.handler = async (event) => {
     const getTx    = async (uid) => (await txStore.get('tx_' + uid, { type: 'json' })) || [];
     const saveTx   = (uid, list) => txStore.setJSON('tx_' + uid, list);
 
-    /* ---------- REGISTER ---------- */
+    // ---------- REGISTER ----------
     if (path === '/register' && method === 'POST') {
       const { fullName, email, phone, dob, nationality, gender, wallet, password, paymentId } = body;
       if (!fullName || !email || !password) return err('Missing fields');
@@ -127,7 +121,7 @@ exports.handler = async (event) => {
       return ok({ token: sign(user), user: publicUser(user) });
     }
 
-    /* ---------- LOGIN ---------- */
+    // ---------- LOGIN ----------
     if (path === '/login' && method === 'POST') {
       const { email, password } = body;
       const u = users.find(x => x.email && x.email.toLowerCase() === (email || '').toLowerCase());
@@ -138,7 +132,7 @@ exports.handler = async (event) => {
       return ok({ token: sign(u), user: publicUser(u) });
     }
 
-    /* ---------- ME ---------- */
+    // ---------- ME ----------
     if (path === '/me' && method === 'GET') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -148,7 +142,7 @@ exports.handler = async (event) => {
       return ok({ user: publicUser(u), transactions });
     }
 
-    /* ---------- SEND ---------- */
+    // ---------- SEND ----------
     if (path === '/send' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -184,7 +178,7 @@ exports.handler = async (event) => {
       return ok({ ok: true });
     }
 
-    /* ---------- ADMIN: users ---------- */
+    // ---------- ADMIN: users ----------
     if (path === '/admin/users' && method === 'GET') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
@@ -195,7 +189,7 @@ exports.handler = async (event) => {
       return ok(list);
     }
 
-    /* ---------- ADMIN: fund ---------- */
+    // ---------- ADMIN: fund ----------
     if (path === '/admin/fund' && method === 'POST') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
@@ -222,7 +216,7 @@ exports.handler = async (event) => {
       return ok({ ok: true, newBalance: u.balance });
     }
 
-    /* ---------- ADMIN: toggle freeze ---------- */
+    // ---------- ADMIN: toggle freeze ----------
     if (path === '/admin/toggle' && method === 'POST') {
       const me = authUser(event);
       if (!me || me.role !== 'admin') return err('Admin only', 403);
