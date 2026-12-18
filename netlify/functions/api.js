@@ -3,8 +3,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
 const JWT_SECRET  = process.env.JWT_SECRET  || 'change-this-secret-please-prod';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'stevenowen818283@gmail.com';
-const ADMIN_PASS  = process.env.ADMIN_PASS  || 'Blu3Sw1ft!Pengu1n2024';
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'stevenowen818283@gmail.com').trim().toLowerCase();
+const ADMIN_PASS  = (process.env.ADMIN_PASS  || 'Blu3Sw1ft!Pengu1n2024').trim();
 
 const hdr = {
   'Content-Type': 'application/json',
@@ -52,6 +52,17 @@ function publicUser(u) {
   };
 }
 
+// The canonical admin object. Built from env vars, never from the blob store.
+// This guarantees admin login always works as long as env vars are correct.
+function adminObject() {
+  return {
+    id: 'admin', role: 'admin', fullName: 'Bank Administrator',
+    email: ADMIN_EMAIL, phone: '—', dob: '—', nationality: '—', gender: '—',
+    wallet: 'PayPal', accountNumber: '1000000000', balance: 0,
+    status: 'active', createdAt: 0, withdrawalRestricted: false
+  };
+}
+
 // =====================================================
 // MAIN HANDLER
 // =====================================================
@@ -75,12 +86,11 @@ exports.handler = async (event) => {
     const settingsStore = getStore('settings');
     const sessionsStore = getStore('sessions');
 
-    // ---------- Load users + build fast lookup maps ----------
+    // ---------- Load users + fast lookup maps ----------
     const { blobs } = await usersStore.list();
     const userList = await Promise.all(blobs.map(b => usersStore.get(b.key, { type: 'json' })));
     const users = userList.filter(Boolean);
 
-    // Fast lookup maps (single pass)
     const byId = new Map();
     const byPaymentId = new Map();
     const byEmail = new Map();
@@ -94,29 +104,9 @@ exports.handler = async (event) => {
       }
     }
 
-    // ---------- Ensure admin ----------
-    let admin = users.find(u => u.id === 'admin');
-    if (!admin) {
-      admin = {
-        id: 'admin', role: 'admin', fullName: 'Bank Administrator',
-        email: ADMIN_EMAIL, phone: '—', dob: '—', nationality: '—', gender: '—',
-        passwordHash: bcrypt.hashSync(ADMIN_PASS, 10),
-        wallet: 'PayPal', accountNumber: '1000000000', balance: 0,
-        status: 'active', createdAt: Date.now(),
-        withdrawalRestricted: false
-      };
-      await usersStore.setJSON('admin', admin);
-      users.push(admin);
-      byId.set('admin', admin);
-    } else {
-      let changed = false;
-      if (admin.role !== 'admin') { admin.role = 'admin'; changed = true; }
-      if (admin.email !== ADMIN_EMAIL) { admin.email = ADMIN_EMAIL; changed = true; }
-      if (!admin.passwordHash || !bcrypt.compareSync(ADMIN_PASS, admin.passwordHash)) {
-        admin.passwordHash = bcrypt.hashSync(ADMIN_PASS, 10); changed = true;
-      }
-      if (changed) await usersStore.setJSON('admin', admin);
-    }
+    // Ensure an admin object exists in memory (for lookups elsewhere in the code)
+    const admin = adminObject();
+    byId.set('admin', admin);
 
     const saveUser = (u) => usersStore.setJSON(u.id, u);
     const getTx    = async (uid) => (await txStore.get('tx_' + uid, { type: 'json' })) || [];
@@ -130,19 +120,13 @@ exports.handler = async (event) => {
       await auditStore.setJSON('audit_log', log.slice(0, 2000));
     };
 
-    // ---------- Settings with defaults (support + withdrawal message) ----------
     const getSettings = async () => (await settingsStore.get('platform', { type: 'json' })) || {
       platformName: 'Paymentswiftbank',
-      transferFee: 0,
-      withdrawFee: 0,
-      minTransfer: 0.01,
-      maxTransfer: 1000000,
-      minWithdraw: 0.01,
-      maxWithdraw: 100000,
+      transferFee: 0, withdrawFee: 0,
+      minTransfer: 0.01, maxTransfer: 1000000,
+      minWithdraw: 0.01, maxWithdraw: 100000,
       withdrawalRestrictionDefault: true,
-      // Admin-controlled withdrawal message shown to users
       withdrawalMessage: 'Withdrawal requires admin approval. Your request will be reviewed and you\'ll be notified when processed. Balance is reserved upon approval.',
-      // Support channels — each has `enabled`; admin decides which show
       supportChannels: [
         { id: 'tg', name: 'Telegram', type: 'link', value: 'https://t.me/paymentswiftbank', enabled: false },
         { id: 'wa', name: 'WhatsApp', type: 'link', value: 'https://wa.me/10000000000', enabled: false },
@@ -153,7 +137,6 @@ exports.handler = async (event) => {
     const saveSettings = (s) => settingsStore.setJSON('platform', s);
     const settings = await getSettings();
 
-    // Public-safe settings (only enabled support channels)
     const publicSettings = {
       platformName: settings.platformName,
       transferFee: Number(settings.transferFee || 0),
@@ -165,20 +148,17 @@ exports.handler = async (event) => {
       supportChannels: (settings.supportChannels || []).filter(c => c.enabled)
     };
 
-    // Helper: push notification
     async function notify(uid, title, message, kind = 'info') {
       const list = await getNotifs(uid);
       list.unshift({ id: rid('n_'), title, message, kind, read: false, ts: Date.now() });
       await saveNotifs(uid, list);
     }
-    // Helper: add transaction
     async function addTx(uid, tx) {
       const list = await getTx(uid);
       list.unshift(tx);
       await saveTx(uid, list.slice(0, 500));
     }
 
-    // Unified recipient resolver: Payment ID | Account Number | Email
     function resolveRecipient(query) {
       if (!query) return null;
       const q = String(query).trim();
@@ -190,22 +170,61 @@ exports.handler = async (event) => {
     }
 
     // =====================================================
-    // PUBLIC SETTINGS ROUTE (for support + withdrawal msg)
+    // PUBLIC SETTINGS
     // =====================================================
     if (path === '/settings' && method === 'GET') {
       return ok({ settings: publicSettings });
     }
 
     // =====================================================
+    // LOGIN — ADMIN HANDLED DIRECTLY AGAINST ENV VARS
+    // =====================================================
+    if (path === '/login' && method === 'POST') {
+      const email = (body.email || '').trim().toLowerCase();
+      const password = body.password || '';
+
+      // --- Admin login: direct env-var check, no blob store involved ---
+      if (email === ADMIN_EMAIL) {
+        if (password === ADMIN_PASS) {
+          const sess = { id: rid('s_'), userId: 'admin',
+            ip: event.headers['x-forwarded-for'] || 'unknown',
+            ua: event.headers['user-agent'] || 'unknown', ts: Date.now() };
+          const existingSessions = (await sessionsStore.get('u_admin', { type: 'json' })) || [];
+          existingSessions.unshift(sess);
+          await sessionsStore.setJSON('u_admin', existingSessions.slice(0, 20));
+          return ok({ token: sign(admin), user: publicUser(admin) });
+        }
+        return err('Invalid email or password', 401);
+      }
+
+      // --- Normal user login ---
+      const u = byEmail.get(email);
+      if (!u) return err('Invalid email or password', 401);
+      const good = await bcrypt.compare(password, u.passwordHash || '');
+      if (!good) return err('Invalid email or password', 401);
+      if (u.status === 'frozen') return err('Account suspended. Contact support.', 403);
+
+      const sess = { id: rid('s_'), userId: u.id,
+        ip: event.headers['x-forwarded-for'] || 'unknown',
+        ua: event.headers['user-agent'] || 'unknown', ts: Date.now() };
+      const existingSessions = (await sessionsStore.get('u_' + u.id, { type: 'json' })) || [];
+      existingSessions.unshift(sess);
+      await sessionsStore.setJSON('u_' + u.id, existingSessions.slice(0, 20));
+
+      return ok({ token: sign(u), user: publicUser(u) });
+    }
+
+    // =====================================================
     // AUTH ROUTES
     // =====================================================
 
-    // ---------- REGISTER ----------
     if (path === '/register' && method === 'POST') {
       const { fullName, email, phone, dob, nationality, gender, wallet, password, paymentId } = body;
       if (!fullName || !email || !password) return err('Missing fields');
       if (!/^PSB-[A-Z0-9]{9}$/.test(paymentId || '')) return err('Invalid Payment ID. Must be PSB-XXXXXXXXX');
-      if (byEmail.has(email.toLowerCase())) return err('Email already exists', 409);
+      const em = email.trim().toLowerCase();
+      if (em === ADMIN_EMAIL) return err('Email already exists', 409);
+      if (byEmail.has(em)) return err('Email already exists', 409);
       if (byPaymentId.has(paymentId.toUpperCase())) return err('Payment ID already taken', 409);
 
       const id = 'id_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -214,7 +233,7 @@ exports.handler = async (event) => {
       while (users.some(u => u.accountNumber === acct));
 
       const user = {
-        id, role: 'user', fullName, email: email.toLowerCase(), phone, dob,
+        id, role: 'user', fullName, email: em, phone, dob,
         nationality, gender, wallet,
         passwordHash: await bcrypt.hash(password, 10),
         accountNumber: acct, balance: 0, status: 'active',
@@ -229,27 +248,17 @@ exports.handler = async (event) => {
       return ok({ token: sign(user), user: publicUser(user) });
     }
 
-    // ---------- LOGIN ----------
-    if (path === '/login' && method === 'POST') {
-      const { email, password } = body;
-      const u = byEmail.get((email || '').toLowerCase());
-      if (!u) return err('Invalid email or password', 401);
-      const good = await bcrypt.compare(password || '', u.passwordHash || '');
-      if (!good) return err('Invalid email or password', 401);
-      if (u.status === 'frozen') return err('Account suspended. Contact support.', 403);
-
-      const sess = { id: rid('s_'), userId: u.id, ip: event.headers['x-forwarded-for'] || 'unknown', ua: event.headers['user-agent'] || 'unknown', ts: Date.now() };
-      const existingSessions = (await sessionsStore.get('u_' + u.id, { type: 'json' })) || [];
-      existingSessions.unshift(sess);
-      await sessionsStore.setJSON('u_' + u.id, existingSessions.slice(0, 20));
-
-      return ok({ token: sign(u), user: publicUser(u) });
-    }
-
-    // ---------- ME ----------
     if (path === '/me' && method === 'GET') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
+      if (me.role === 'admin') {
+        const [transactions, notifications, sessions] = await Promise.all([
+          getTx('admin'),
+          getNotifs('admin'),
+          sessionsStore.get('u_admin', { type: 'json' }).then(x => x || [])
+        ]);
+        return ok({ user: publicUser(admin), transactions, notifications, sessions, settings: publicSettings });
+      }
       const u = byId.get(me.id);
       if (!u) return err('Not found', 404);
       const [transactions, notifications, sessions] = await Promise.all([
@@ -264,28 +273,22 @@ exports.handler = async (event) => {
     // USER ROUTES
     // =====================================================
 
-    // ---------- SEARCH RECIPIENT BY PAYMENT ID / ACCOUNT / EMAIL ----------
     if (path === '/search-recipient' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
-      const { paymentId, query } = body;
-      const q = query || paymentId;
+      const q = body.query || body.paymentId;
       if (!q) return err('Enter a Payment ID, account number, or email');
       const rec = resolveRecipient(q);
       if (!rec) return err('No user found with that Payment ID, account number, or email', 404);
       if (rec.id === me.id) return err('Cannot send to yourself');
       return ok({
         recipient: {
-          fullName: rec.fullName,
-          paymentId: rec.paymentId,
-          accountNumber: rec.accountNumber,
-          email: rec.email,
-          status: rec.status
+          fullName: rec.fullName, paymentId: rec.paymentId,
+          accountNumber: rec.accountNumber, email: rec.email, status: rec.status
         }
       });
     }
 
-    // ---------- SET TRANSACTION PIN ----------
     if (path === '/set-pin' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -302,26 +305,19 @@ exports.handler = async (event) => {
       return ok({ ok: true });
     }
 
-    // ---------- VERIFY PIN ----------
     function verifyPin(u, pin) {
       if (!u.pinHash) return { ok: false, msg: 'Set your transaction PIN first' };
-      if ((u.pinLockedUntil || 0) > Date.now()) {
-        return { ok: false, msg: 'PIN locked. Try again later.' };
-      }
+      if ((u.pinLockedUntil || 0) > Date.now()) return { ok: false, msg: 'PIN locked. Try again later.' };
       const good = bcrypt.compareSync(pin || '', u.pinHash);
       if (!good) {
         u.pinAttempts = (u.pinAttempts || 0) + 1;
-        if (u.pinAttempts >= 5) {
-          u.pinLockedUntil = Date.now() + 15 * 60 * 1000;
-          u.pinAttempts = 0;
-        }
+        if (u.pinAttempts >= 5) { u.pinLockedUntil = Date.now() + 15 * 60 * 1000; u.pinAttempts = 0; }
         return { ok: false, msg: 'Incorrect PIN' };
       }
       u.pinAttempts = 0;
       return { ok: true };
     }
 
-    // ---------- SEND MONEY (Payment ID / Account / Email) ----------
     if (path === '/send' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -332,7 +328,7 @@ exports.handler = async (event) => {
       if (amt > settings.maxTransfer) return err('Above maximum transfer');
 
       const sender = byId.get(me.id);
-      if (!sender) return err('Sender not found', 404);
+      if (!sender || sender.role === 'admin') return err('Sender not found', 404);
       if (sender.status !== 'active') return err('Account not active', 403);
 
       const rec = resolveRecipient(to);
@@ -345,41 +341,31 @@ exports.handler = async (event) => {
       if (Number(sender.balance) < total) return err('Insufficient balance');
 
       const pv = verifyPin(sender, pin);
-      if (!pv.ok) {
-        await saveUser(sender);
-        return err(pv.msg, 403);
-      }
+      if (!pv.ok) { await saveUser(sender); return err(pv.msg, 403); }
 
-      // Atomic-ish balance updates
       sender.balance = Number(sender.balance) - total;
       rec.balance = Number(rec.balance) + amt;
       await Promise.all([saveUser(sender), saveUser(rec)]);
 
       const ref = refNum();
       const stamp = Date.now();
-
-      // Sender + recipient tx in parallel
       await Promise.all([
         addTx(sender.id, {
-          id: rid('t_'), ref, type: 'sent', amount: amt, fee,
-          total, party: rec.fullName, partyPaymentId: rec.paymentId,
-          senderPaymentId: sender.paymentId,
-          note: note || '', date: stamp, status: 'success'
+          id: rid('t_'), ref, type: 'sent', amount: amt, fee, total,
+          party: rec.fullName, partyPaymentId: rec.paymentId,
+          senderPaymentId: sender.paymentId, note: note || '', date: stamp, status: 'success'
         }),
         addTx(rec.id, {
-          id: rid('t_'), ref, type: 'received', amount: amt, fee: 0,
-          total: amt, party: sender.fullName, partyPaymentId: sender.paymentId,
-          senderPaymentId: sender.paymentId,
-          note: note || '', date: stamp, status: 'success'
+          id: rid('t_'), ref, type: 'received', amount: amt, fee: 0, total: amt,
+          party: sender.fullName, partyPaymentId: sender.paymentId,
+          senderPaymentId: sender.paymentId, note: note || '', date: stamp, status: 'success'
         }),
         notify(sender.id, 'Money sent', `You sent $${amt.toFixed(2)} to ${rec.fullName}`, 'tx'),
         notify(rec.id, 'Money received', `You received $${amt.toFixed(2)} from ${sender.fullName}`, 'tx')
       ]);
-
       return ok({ ok: true, ref });
     }
 
-    // ---------- WITHDRAW ----------
     if (path === '/withdraw' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -403,8 +389,7 @@ exports.handler = async (event) => {
       if (u.withdrawalRestricted !== false) {
         await addTx(u.id, {
           id: rid('t_'), ref, type: 'withdraw_pending', amount: amt,
-          party: u.wallet, note: dest || 'Withdrawal request',
-          date: stamp, status: 'pending'
+          party: u.wallet, note: dest || 'Withdrawal request', date: stamp, status: 'pending'
         });
         await notify(u.id, 'Withdrawal submitted', `Your withdrawal request of $${amt.toFixed(2)} is pending admin approval.`, 'tx');
         return ok({ ok: true, status: 'pending', ref });
@@ -420,7 +405,6 @@ exports.handler = async (event) => {
       return ok({ ok: true, status: 'success', ref });
     }
 
-    // ---------- CHANGE PASSWORD ----------
     if (path === '/change-password' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -435,7 +419,6 @@ exports.handler = async (event) => {
       return ok({ ok: true });
     }
 
-    // ---------- FORGOT PASSWORD: init ----------
     if (path === '/forgot-password' && method === 'POST') {
       const { email, paymentId } = body;
       if (!email || !paymentId) return err('Enter email and Payment ID');
@@ -446,14 +429,9 @@ exports.handler = async (event) => {
       u.resetOtpExpiry = Date.now() + 10 * 60 * 1000;
       await saveUser(u);
       const devMode = process.env.DEV_MODE === 'true';
-      return ok({
-        ok: true,
-        message: 'OTP sent to your email',
-        ...(devMode ? { devOtp: otp } : {})
-      });
+      return ok({ ok: true, message: 'OTP sent to your email', ...(devMode ? { devOtp: otp } : {}) });
     }
 
-    // ---------- FORGOT PASSWORD: verify + reset ----------
     if (path === '/reset-password' && method === 'POST') {
       const { email, paymentId, otp, newPassword } = body;
       if (!newPassword || newPassword.length < 6) return err('Password must be 6+ chars');
@@ -468,7 +446,6 @@ exports.handler = async (event) => {
       return ok({ ok: true });
     }
 
-    // ---------- UPDATE PROFILE ----------
     if (path === '/update-profile' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -483,7 +460,6 @@ exports.handler = async (event) => {
       return ok({ ok: true, user: publicUser(u) });
     }
 
-    // ---------- NOTIFICATIONS: mark read ----------
     if (path === '/notifications/read' && method === 'POST') {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
@@ -496,12 +472,13 @@ exports.handler = async (event) => {
     }
 
     // =====================================================
-    // ADMIN ROUTES
+    // ADMIN ROUTES — gate uses JWT role, never blob admin record
     // =====================================================
+    const isAdmin = (me) => me && me.role === 'admin';
 
     if (path === '/admin/users' && method === 'GET') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const list = users
         .filter(u => u.role !== 'admin' && u.id !== 'admin')
         .sort((a, b) => b.createdAt - a.createdAt)
@@ -511,7 +488,7 @@ exports.handler = async (event) => {
 
     if (path === '/admin/user' && method === 'POST') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const { userId, paymentId } = body;
       const u = byId.get(userId) || (paymentId ? byPaymentId.get(paymentId.toUpperCase()) : null);
       if (!u) return err('User not found', 404);
@@ -521,9 +498,8 @@ exports.handler = async (event) => {
 
     if (path === '/admin/search' && method === 'POST') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
-      const { q } = body;
-      const query = (q || '').toLowerCase();
+      if (!isAdmin(me)) return err('Admin only', 403);
+      const query = (body.q || '').toLowerCase();
       const results = users.filter(u => u.role !== 'admin' && (
         (u.fullName && u.fullName.toLowerCase().includes(query)) ||
         (u.email && u.email.toLowerCase().includes(query)) ||
@@ -535,21 +511,18 @@ exports.handler = async (event) => {
 
     if (path === '/admin/fund' && method === 'POST') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const { userId, amount, note } = body;
       const amt = parseFloat(amount);
       if (!(amt > 0)) return err('Invalid amount');
       const u = byId.get(userId);
       if (!u) return err('User not found', 404);
-
       u.balance = Number(u.balance || 0) + amt;
       await saveUser(u);
-
       const ref = refNum();
       await addTx(u.id, {
         id: rid('t_'), ref, type: 'credit', amount: amt,
-        party: 'Paymentswiftbank Admin',
-        note: note || 'Admin deposit',
+        party: 'Paymentswiftbank Admin', note: note || 'Admin deposit',
         date: Date.now(), status: 'success'
       });
       await notify(u.id, 'Account funded', `Your account has been credited with $${amt.toFixed(2)}`, 'tx');
@@ -559,9 +532,8 @@ exports.handler = async (event) => {
 
     if (path === '/admin/toggle' && method === 'POST') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
-      const { userId } = body;
-      const u = byId.get(userId);
+      if (!isAdmin(me)) return err('Admin only', 403);
+      const u = byId.get(body.userId);
       if (!u) return err('Not found', 404);
       u.status = u.status === 'active' ? 'frozen' : 'active';
       await saveUser(u);
@@ -573,7 +545,7 @@ exports.handler = async (event) => {
 
     if (path === '/admin/withdrawal-restrict' && method === 'POST') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const { userId, restricted } = body;
       const u = byId.get(userId);
       if (!u) return err('Not found', 404);
@@ -587,7 +559,7 @@ exports.handler = async (event) => {
 
     if (path === '/admin/withdrawal-action' && method === 'POST') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const { userId, txId, action } = body;
       const u = byId.get(userId);
       if (!u) return err('User not found', 404);
@@ -597,13 +569,11 @@ exports.handler = async (event) => {
       if (action === 'approve') {
         if (Number(u.balance) < tx.amount) return err('User balance insufficient', 400);
         u.balance = Number(u.balance) - tx.amount;
-        tx.type = 'withdraw';
-        tx.status = 'success';
+        tx.type = 'withdraw'; tx.status = 'success';
         await saveUser(u);
         await notify(u.id, 'Withdrawal approved', `Your withdrawal of $${tx.amount.toFixed(2)} was approved.`, 'tx');
       } else if (action === 'reject') {
-        tx.type = 'withdraw_rejected';
-        tx.status = 'failed';
+        tx.type = 'withdraw_rejected'; tx.status = 'failed';
         await notify(u.id, 'Withdrawal rejected', `Your withdrawal of $${tx.amount.toFixed(2)} was rejected.`, 'tx');
       } else return err('Invalid action');
       await saveTx(u.id, list);
@@ -613,11 +583,10 @@ exports.handler = async (event) => {
 
     if (path === '/admin/stats' && method === 'GET') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const realUsers = users.filter(u => u.role !== 'admin' && u.id !== 'admin');
       let totalTransferred = 0, totalCredits = 0, totalWithdrawals = 0;
       let pendingCount = 0, successCount = 0, failedCount = 0, totalTx = 0;
-
       const txLists = await Promise.all(realUsers.map(u => getTx(u.id)));
       for (const txs of txLists) {
         for (const t of txs) {
@@ -630,7 +599,6 @@ exports.handler = async (event) => {
           if (t.status === 'failed') failedCount++;
         }
       }
-
       return ok({
         totalUsers: realUsers.length,
         activeUsers: realUsers.filter(u => u.status === 'active').length,
@@ -643,7 +611,7 @@ exports.handler = async (event) => {
 
     if (path === '/admin/transactions' && method === 'GET') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const realUsers = users.filter(u => u.role !== 'admin' && u.id !== 'admin');
       const txLists = await Promise.all(realUsers.map(u => getTx(u.id)));
       const all = [];
@@ -658,20 +626,20 @@ exports.handler = async (event) => {
 
     if (path === '/admin/audit' && method === 'GET') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       return ok(await getAudit());
     }
 
     if (path === '/admin/settings' && method === 'GET') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       return ok(settings);
     }
+
     if (path === '/admin/settings' && method === 'POST') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const updated = { ...settings, ...body };
-      // Normalize support channels (ensure enabled boolean exists)
       if (Array.isArray(updated.supportChannels)) {
         updated.supportChannels = updated.supportChannels.map((c, idx) => ({
           id: c.id || ('ch_' + idx),
@@ -688,7 +656,7 @@ exports.handler = async (event) => {
 
     if (path === '/admin/export' && method === 'GET') {
       const me = authUser(event);
-      if (!me || me.role !== 'admin') return err('Admin only', 403);
+      if (!isAdmin(me)) return err('Admin only', 403);
       const realUsers = users.filter(u => u.role !== 'admin' && u.id !== 'admin');
       const txLists = await Promise.all(realUsers.map(u => getTx(u.id)));
       const rows = [['Ref','Date','User','PaymentID','Type','Amount','Status','Party','Note']];
