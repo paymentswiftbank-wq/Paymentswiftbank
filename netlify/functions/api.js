@@ -43,6 +43,8 @@ function publicUser(u) {
     paymentId: u.paymentId,
     hasPin: !!u.pinHash,
     has2FA: !!u.twoFactorEnabled,
+    // NOTE: withdrawalRestricted is intentionally NOT exposed to regular users.
+    // Admin endpoints return it for admin views.
     withdrawalRestricted: u.withdrawalRestricted !== false,
     withdrawalLimit: u.withdrawalLimit || 10000,
     avatarUrl: u.avatarUrl || null,
@@ -50,6 +52,15 @@ function publicUser(u) {
     createdAt: u.createdAt,
     notificationPrefs: u.notificationPrefs || {}
   };
+}
+/* Public-safe user object for regular users: no withdrawal lock hints */
+function publicUserForUser(u) {
+  const p = publicUser(u);
+  if (p.role === 'user') {
+    delete p.withdrawalRestricted;
+    delete p.withdrawalLimit;
+  }
+  return p;
 }
 
 function adminObject() {
@@ -137,7 +148,7 @@ exports.handler = async (event) => {
       maxTransfer: Number(settings.maxTransfer || 1000000),
       minWithdraw: Number(settings.minWithdraw || 0.01),
       maxWithdraw: Number(settings.maxWithdraw || 100000),
-      withdrawalMessage: settings.withdrawalMessage || 'Withdrawal requires verification (COC code)',
+      // NOTE: withdrawalMessage is intentionally NOT sent to users to avoid lock hints.
       supportChannels: (settings.supportChannels || []).filter(c => c.enabled)
     };
 
@@ -197,14 +208,14 @@ exports.handler = async (event) => {
       existingSessions.unshift(sess);
       await sessionsStore.setJSON('u_' + u.id, existingSessions.slice(0, 20));
 
-      return ok({ token: sign(u), user: publicUser(u) });
+      return ok({ token: sign(u), user: publicUserForUser(u) });
     }
 
     // ---------- REGISTER ----------
     if (path === '/register' && method === 'POST') {
       const { fullName, email, phone, dob, nationality, gender, wallet, password, paymentId } = body;
       if (!fullName || !email || !password) return err('Missing fields');
-      if (!/^PSB-[A-Z0-9]{9}$/.test(paymentId || '')) return err('Invalid Payment ID. Must be PSB-XXXXXXXXX');
+      if (!/^PSB-[A-Z0-9]{9}$/.test(paymentId || '')) return err('Invalid Payment ID');
       const em = email.trim().toLowerCase();
       if (em === ADMIN_EMAIL) return err('Email already exists', 409);
       if (byEmail.has(em)) return err('Email already exists', 409);
@@ -221,6 +232,7 @@ exports.handler = async (event) => {
         passwordHash: await bcrypt.hash(password, 10),
         accountNumber: acct, balance: 0, status: 'active',
         paymentId,
+        // Withdrawal lock applied silently for new accounts.
         withdrawalRestricted: settings.withdrawalRestrictionDefault !== false,
         withdrawalLimit: 10000,
         createdAt: Date.now()
@@ -228,7 +240,7 @@ exports.handler = async (event) => {
       await saveUser(user);
       await saveTx(user.id, []);
       await notify(user.id, 'Welcome to Paymentswiftbank!', 'Your account is ready. Please set a transaction PIN for security.', 'welcome');
-      return ok({ token: sign(user), user: publicUser(user) });
+      return ok({ token: sign(user), user: publicUserForUser(user) });
     }
 
     // ---------- ME ----------
@@ -248,7 +260,7 @@ exports.handler = async (event) => {
         getTx(u.id), getNotifs(u.id),
         sessionsStore.get('u_' + u.id, { type: 'json' }).then(x => x || [])
       ]);
-      return ok({ user: publicUser(u), transactions, notifications, sessions, settings: publicSettings });
+      return ok({ user: publicUserForUser(u), transactions, notifications, sessions, settings: publicSettings });
     }
 
     // ---------- SEARCH RECIPIENT ----------
@@ -256,9 +268,9 @@ exports.handler = async (event) => {
       const me = authUser(event);
       if (!me) return err('Unauthorized', 401);
       const q = body.query || body.paymentId;
-      if (!q) return err('Enter a Payment ID, account number, or email');
+      if (!q) return err('Enter a recipient');
       const rec = resolveRecipient(q);
-      if (!rec) return err('No user found with that Payment ID, account number, or email', 404);
+      if (!rec) return err('No user found', 404);
       if (rec.id === me.id) return err('Cannot send to yourself');
       return ok({
         recipient: {
@@ -313,7 +325,7 @@ exports.handler = async (event) => {
       if (sender.status !== 'active') return err('Account not active', 403);
 
       const rec = resolveRecipient(to);
-      if (!rec) return err('Recipient not found. Check Payment ID, account number, or email.', 404);
+      if (!rec) return err('Recipient not found', 404);
       if (rec.id === sender.id) return err('Cannot send to yourself');
       if (rec.status !== 'active') return err('Recipient account not active', 403);
 
@@ -344,7 +356,25 @@ exports.handler = async (event) => {
         notify(sender.id, 'Money sent', `You sent $${amt.toFixed(2)} to ${rec.fullName}`, 'tx'),
         notify(rec.id, 'Money received', `You received $${amt.toFixed(2)} from ${sender.fullName}`, 'tx')
       ]);
-      return ok({ ok: true, ref });
+
+      // Return full receipt object for sender's global-standard receipt
+      return ok({
+        ok: true, ref, fee, total,
+        receipt: {
+          ref,
+          amount: amt,
+          fee,
+          total,
+          party: rec.fullName,
+          partyPaymentId: rec.paymentId,
+          partyAccount: rec.accountNumber,
+          senderName: sender.fullName,
+          senderPaymentId: sender.paymentId,
+          note: note || '',
+          date: stamp,
+          status: 'success'
+        }
+      });
     }
 
     // ---------- WITHDRAW ----------
@@ -373,7 +403,7 @@ exports.handler = async (event) => {
           id: rid('t_'), ref, type: 'withdraw_pending', amount: amt,
           party: u.wallet, note: dest || 'Withdrawal request', date: stamp, status: 'pending'
         });
-        await notify(u.id, 'Withdrawal submitted', `Your withdrawal request of $${amt.toFixed(2)} is pending verification.`, 'tx');
+        await notify(u.id, 'Withdrawal submitted', `Your withdrawal request of $${amt.toFixed(2)} is being processed.`, 'tx');
         return ok({ ok: true, status: 'pending', ref });
       }
 
@@ -442,7 +472,7 @@ exports.handler = async (event) => {
       if (avatarUrl !== undefined) u.avatarUrl = avatarUrl;
       if (notificationPrefs) u.notificationPrefs = notificationPrefs;
       await saveUser(u);
-      return ok({ ok: true, user: publicUser(u) });
+      return ok({ ok: true, user: publicUserForUser(u) });
     }
 
     // ---------- NOTIFICATIONS READ ----------
@@ -529,6 +559,22 @@ exports.handler = async (event) => {
       return ok({ status: u.status });
     }
 
+    /* NEW: Admin delete account */
+    if (path === '/admin/delete-user' && method === 'POST') {
+      const me = authUser(event);
+      if (!isAdmin(me)) return err('Admin only', 403);
+      const { userId } = body;
+      if (!userId || userId === 'admin') return err('Invalid user');
+      const u = byId.get(userId);
+      if (!u) return err('User not found', 404);
+      try { await usersStore.delete(userId); } catch (_) {}
+      try { await txStore.delete('tx_' + userId); } catch (_) {}
+      try { await notifStore.delete('n_' + userId); } catch (_) {}
+      try { await sessionsStore.delete('u_' + userId); } catch (_) {}
+      await addAudit({ action: 'delete_user', adminId: me.id, userId: u.id, email: u.email, ts: Date.now() });
+      return ok({ ok: true });
+    }
+
     if (path === '/admin/withdrawal-restrict' && method === 'POST') {
       const me = authUser(event);
       if (!isAdmin(me)) return err('Admin only', 403);
@@ -537,8 +583,7 @@ exports.handler = async (event) => {
       if (!u) return err('Not found', 404);
       u.withdrawalRestricted = !!restricted;
       await saveUser(u);
-      await notify(u.id, 'Withdrawal setting changed',
-        restricted ? 'Withdrawals now require verification' : 'Withdrawals are now unrestricted', 'security');
+      // Intentionally no user-facing notification with lock hints.
       await addAudit({ action: 'withdrawal_restrict', adminId: me.id, userId: u.id, restricted: !!restricted, ts: Date.now() });
       return ok({ ok: true });
     }
