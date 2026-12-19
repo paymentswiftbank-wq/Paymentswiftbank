@@ -2,104 +2,325 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Paymentswiftbank</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-:root{--b900:#082a5e;--b700:#0b3d91;--b500:#1a73e8;--b300:#5b9bf5;--b100:#e8f0fe;--b50:#f3f7ff;--ink:#0a1b33;--muted:#5a6b86;--green:#0f9d58;--red:#d93025;--yellow:#f5a623;--card:#fff;--line:#dbe6f7}
-body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:var(--b50);color:var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased}
-.topbar{background:linear-gradient(135deg,var(--b700),var(--b500));color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;box-shadow:0 4px 18px rgba(11,61,145,.25);position:sticky;top:0;z-index:20}
-.logo{font-weight:800;font-size:17px;display:flex;align-items:center;gap:8px}
-.logo-mark{width:28px;height:28px;border-radius:9px;background:#fff;color:var(--b700);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px}
-.userbox{display:flex;align-items:center;gap:12px;font-size:14px}
-.container{max-width:860px;margin:0 auto;padding:0 16px 60px}
-.auth-wrap{max-width:470px;margin:0 auto;padding:28px 16px 60px;animation:fadeUp .35s ease}
-@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
-.auth-brand{text-align:center;margin-bottom:20px}
-.auth-brand .mark{width:64px;height:64px;border-radius:19px;margin:0 auto 12px;background:linear-gradient(135deg,var(--b700),var(--b500));display:flex;align-items:center;justify-content:center;color:#fff;font-size:30px;font-weight:900;box-shadow:0 12px 28px rgba(11,61,145,.35)}
-.auth-brand h1{font-size:22px}
-.card{background:var(--card);border-radius:18px;padding:22px;box-shadow:0 8px 28px rgba(11,61,145,.08);border:1px solid var(--line);animation:fadeUp .3s ease;margin-bottom:16px}
-.tabs{display:flex;gap:8px;margin-bottom:18px;background:var(--b100);padding:5px;border-radius:12px}
-.tab{flex:1;border:none;background:transparent;padding:9px;border-radius:9px;font-weight:700;font-size:13.5px;color:var(--muted);cursor:pointer;font-family:inherit;transition:.18s}
-.tab.active{background:#fff;color:var(--b700);box-shadow:0 2px 8px rgba(11,61,145,.12)}
+:root{
+  --b950:#041a3d;--b900:#082a5e;--b700:#0b3d91;--b500:#1a73e8;--b400:#3b8cf0;--b300:#5b9bf5;
+  --b100:#e8f0fe;--b50:#f4f8ff;--ink:#0a1b33;--muted:#5a6b86;
+  --green:#0f9d58;--green-bg:#e6f4ea;--red:#d93025;--red-bg:#fdecea;
+  --yellow:#f5a623;--yellow-bg:#fff4d6;--yellow-ink:#8a6d00;
+  --card:#ffffff;--line:#dbe6f7;--line-2:#eef4fd;
+  --radius-lg:22px;--radius:16px;--radius-sm:11px;
+  --shadow-sm:0 2px 8px rgba(11,61,145,.06);
+  --shadow:0 10px 30px rgba(11,61,145,.10);
+  --shadow-lg:0 20px 55px rgba(8,42,94,.18);
+  --shadow-xl:0 30px 80px rgba(8,42,94,.28);
+  --grad:linear-gradient(135deg,var(--b700),var(--b500) 60%,var(--b400));
+  --ease:cubic-bezier(.2,.85,.25,1);
+}
+html,body{height:100%}
+body{
+  font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  background:radial-gradient(1200px 600px at 10% -10%,#e9f1ff 0%,transparent 60%),
+             radial-gradient(900px 500px at 110% 10%,#eef6ff 0%,transparent 55%),
+             var(--b50);
+  color:var(--ink);min-height:100vh;-webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;line-height:1.45;
+}
+::selection{background:rgba(26,115,232,.2)}
+
+/* Topbar */
+.topbar{
+  background:var(--grad);color:#fff;padding:14px clamp(14px,3vw,26px);
+  display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+  box-shadow:0 6px 24px rgba(11,61,145,.28);position:sticky;top:0;z-index:30;
+  backdrop-filter:saturate(140%) blur(8px);
+}
+.logo{font-weight:800;font-size:16.5px;display:flex;align-items:center;gap:9px;letter-spacing:-.2px}
+.logo-mark{
+  width:30px;height:30px;border-radius:10px;background:#fff;color:var(--b700);
+  display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;
+  box-shadow:0 4px 12px rgba(0,0,0,.12);
+}
+.userbox{display:flex;align-items:center;gap:10px;font-size:13.5px;flex-wrap:wrap}
+.userbox span{opacity:.95;font-weight:600}
+
+/* Layout */
+.container{max-width:900px;margin:0 auto;padding:0 clamp(12px,3vw,18px) 70px}
+.auth-wrap{
+  max-width:480px;margin:0 auto;padding:32px 16px 70px;animation:fadeUp .4s var(--ease);
+}
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes pop{from{opacity:0;transform:scale(.96) translateY(10px)}to{opacity:1;transform:none}}
+
+.auth-brand{text-align:center;margin-bottom:22px}
+.auth-brand .mark{
+  width:68px;height:68px;border-radius:21px;margin:0 auto 14px;background:var(--grad);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-size:31px;font-weight:900;
+  box-shadow:0 16px 36px rgba(11,61,145,.4), inset 0 1px 0 rgba(255,255,255,.35);
+}
+.auth-brand h1{font-size:22px;letter-spacing:-.4px;font-weight:800}
+
+/* Cards */
+.card{
+  background:var(--card);border-radius:var(--radius-lg);padding:22px;
+  box-shadow:var(--shadow);border:1px solid var(--line);
+  animation:fadeUp .32s var(--ease);margin-bottom:16px;
+}
+.card h2{font-size:16.5px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-weight:800;letter-spacing:-.2px}
+
+/* Tabs */
+.tabs{display:flex;gap:8px;margin-bottom:18px;background:var(--b100);padding:5px;border-radius:14px}
+.tab{
+  flex:1;border:none;background:transparent;padding:10px;border-radius:10px;
+  font-weight:700;font-size:13.5px;color:var(--muted);cursor:pointer;font-family:inherit;
+  transition:.2s var(--ease);
+}
+.tab:hover{color:var(--b700)}
+.tab.active{background:#fff;color:var(--b700);box-shadow:var(--shadow-sm)}
+
+/* Forms */
 .form label{display:block;margin-bottom:13px;font-size:12.5px;font-weight:700;color:var(--muted)}
-.form input,.form select,.form textarea{width:100%;margin-top:6px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;font-family:inherit;background:#fff;color:var(--ink);outline:none;transition:.15s}
-.form input:focus,.form select:focus,.form textarea:focus{border-color:var(--b500);box-shadow:0 0 0 3px rgba(26,115,232,.15)}
+.form input,.form select,.form textarea{
+  width:100%;margin-top:6px;padding:12px 13px;border:1.5px solid var(--line);border-radius:var(--radius-sm);
+  font-size:14px;font-family:inherit;background:#fff;color:var(--ink);outline:none;
+  transition:.18s var(--ease);
+}
+.form input:hover,.form select:hover,.form textarea:hover{border-color:#c6d8f5}
+.form input:focus,.form select:focus,.form textarea:focus{
+  border-color:var(--b500);box-shadow:0 0 0 4px rgba(26,115,232,.14);
+}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:540px){.grid2{grid-template-columns:1fr}}
-.error{display:none;color:var(--red);font-size:12.5px;margin:4px 0 12px;background:#fdecea;padding:9px 11px;border-radius:9px;font-weight:600}
-.btn{border:none;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;background:var(--b100);color:var(--b700);transition:.15s;white-space:nowrap}
-.btn:hover{filter:brightness(.96)}.btn:active{transform:scale(.98)}
-.btn.primary{background:var(--b500);color:#fff}.btn.primary:hover{background:var(--b700)}
-.btn.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.45)}
-.btn.tiny{padding:5px 10px;font-size:12px;border-radius:8px}
+
+.error{
+  display:none;color:var(--red);font-size:12.5px;margin:4px 0 12px;
+  background:var(--red-bg);padding:10px 12px;border-radius:10px;font-weight:600;
+}
+
+/* Buttons */
+.btn{
+  border:none;border-radius:var(--radius-sm);padding:10px 16px;font-size:14px;font-weight:700;
+  cursor:pointer;font-family:inherit;background:var(--b100);color:var(--b700);
+  transition:.18s var(--ease);white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.btn:hover{filter:brightness(.97);transform:translateY(-1px)}
+.btn:active{transform:translateY(0) scale(.98)}
+.btn.primary{background:var(--b500);color:#fff;box-shadow:0 6px 16px rgba(26,115,232,.32)}
+.btn.primary:hover{background:var(--b700);box-shadow:0 8px 22px rgba(26,115,232,.4)}
+.btn.ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.4)}
+.btn.ghost:hover{background:rgba(255,255,255,.22)}
+.btn.tiny{padding:6px 11px;font-size:12px;border-radius:9px}
 .btn.block{width:100%;padding:13px;font-size:15px;margin-top:6px}
-.btn.danger{background:#fdecea;color:var(--red)}
-.btn.warn{background:#fff4d6;color:#8a6d00}
-.balance-card{background:linear-gradient(135deg,#0b3d91,#1a73e8 55%,#4a9bf0);color:#fff;border-radius:20px;padding:22px;margin:18px 0;box-shadow:0 14px 34px rgba(11,61,145,.28);position:relative;overflow:hidden}
-.balance-card::after{content:'';position:absolute;width:220px;height:220px;border-radius:50%;background:rgba(255,255,255,.07);top:-90px;right:-70px}
-.bc-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:8px}
-.wallet-chip{background:rgba(255,255,255,.18);padding:5px 11px;border-radius:8px;font-size:12px;font-weight:700;display:flex;align-items:center;gap:7px}
-.wallet-logo{width:18px;height:18px;border-radius:4px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
+.btn.danger{background:var(--red-bg);color:var(--red)}
+.btn.warn{background:var(--yellow-bg);color:var(--yellow-ink)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+
+/* Balance card */
+.balance-card{
+  background:var(--grad);color:#fff;border-radius:var(--radius-lg);padding:24px;
+  margin:18px 0;box-shadow:var(--shadow-lg);position:relative;overflow:hidden;
+  animation:fadeUp .4s var(--ease);
+}
+.balance-card::before{
+  content:'';position:absolute;width:340px;height:340px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.16),transparent 70%);
+  top:-140px;right:-100px;pointer-events:none;
+}
+.balance-card::after{
+  content:'';position:absolute;width:220px;height:220px;border-radius:50%;
+  background:rgba(255,255,255,.07);bottom:-100px;left:-60px;pointer-events:none;
+}
+.bc-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;gap:8px;position:relative;z-index:1}
+.wallet-chip{
+  background:rgba(255,255,255,.2);padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;
+  display:flex;align-items:center;gap:8px;backdrop-filter:blur(6px);
+}
+.wallet-logo{
+  width:20px;height:20px;border-radius:5px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;
+}
 .wallet-logo img{width:100%;height:100%;object-fit:contain}
-.acct-status{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;padding:4px 9px;border-radius:7px}
-.acct-status.active{background:rgba(15,157,88,.9)}.acct-status.frozen{background:rgba(217,48,37,.9)}
-.bc-label{font-size:12px;opacity:.8;font-weight:600}
-.bc-amount{font-size:38px;font-weight:800;letter-spacing:-1.2px;margin:4px 0 12px}
-.bc-acct{font-size:12.5px;opacity:.92;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.bc-acct .btn.tiny{background:rgba(255,255,255,.2);color:#fff}
+.acct-status{
+  font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.7px;
+  padding:5px 10px;border-radius:8px;backdrop-filter:blur(4px);
+}
+.acct-status.active{background:rgba(15,157,88,.92);color:#fff}
+.acct-status.frozen{background:rgba(217,48,37,.92);color:#fff}
+.bc-label{font-size:12px;opacity:.85;font-weight:600;letter-spacing:.3px;text-transform:uppercase;position:relative;z-index:1}
+.bc-amount{font-size:clamp(32px,7vw,42px);font-weight:800;letter-spacing:-1.5px;margin:6px 0 14px;position:relative;z-index:1}
+.bc-acct{font-size:12.5px;opacity:.94;display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
+.bc-acct b{font-weight:700}
+.bc-acct .btn.tiny{background:rgba(255,255,255,.22);color:#fff}
+.bc-acct .btn.tiny:hover{background:rgba(255,255,255,.32)}
+
+/* Actions grid */
 .actions{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
 @media(max-width:560px){.actions{grid-template-columns:repeat(2,1fr)}}
-.act{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:700;color:var(--b700);transition:.15s;box-shadow:0 3px 10px rgba(11,61,145,.05)}
-.act span{font-size:19px}
-.act:hover{border-color:var(--b500);transform:translateY(-2px);box-shadow:0 8px 20px rgba(11,61,145,.12)}
-.card h2{font-size:16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.muted{color:var(--muted);font-size:12.5px;margin-bottom:14px;line-height:1.55}
-.tx{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);animation:fadeUp .25s ease}
+.act{
+  background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:15px 10px;
+  display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;font-family:inherit;
+  font-size:12.5px;font-weight:700;color:var(--b700);transition:.2s var(--ease);box-shadow:var(--shadow-sm);
+}
+.act span{font-size:20px;line-height:1}
+.act:hover{border-color:var(--b500);transform:translateY(-3px);box-shadow:0 12px 26px rgba(11,61,145,.16)}
+.act:active{transform:translateY(-1px)}
+
+/* Transactions */
+.muted{color:var(--muted);font-size:12.5px;margin-bottom:14px;line-height:1.6}
+.tx{
+  display:flex;justify-content:space-between;align-items:center;gap:12px;
+  padding:13px 0;border-bottom:1px solid var(--line-2);animation:fadeUp .25s var(--ease);
+}
 .tx:last-child{border-bottom:none}
-.tx-left{display:flex;align-items:center;gap:11px;min-width:0}
-.tx-icon{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;font-weight:800}
-.tx-icon.in{background:#e6f4ea;color:var(--green)}.tx-icon.out{background:#fdecea;color:var(--red)}
-.tx-icon.pend{background:#fff4d6;color:#8a6d00}
+.tx-left{display:flex;align-items:center;gap:12px;min-width:0}
+.tx-icon{
+  width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;
+  font-size:15px;flex-shrink:0;font-weight:800;
+}
+.tx-icon.in{background:var(--green-bg);color:var(--green)}
+.tx-icon.out{background:var(--red-bg);color:var(--red)}
+.tx-icon.pend{background:var(--yellow-bg);color:var(--yellow-ink)}
 .tx-name{font-size:13.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tx-note{font-size:11.5px;color:var(--muted);margin-top:2px}
-.tx-amt{font-size:14px;font-weight:800;white-space:nowrap}
+.tx-amt{font-size:14.5px;font-weight:800;white-space:nowrap}
 .tx-amt.in{color:var(--green)}.tx-amt.out{color:var(--red)}
-.empty{text-align:center;padding:26px 10px;color:var(--muted);font-size:13px}
+.empty{text-align:center;padding:28px 10px;color:var(--muted);font-size:13px}
+
+/* Stats */
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}
 @media(max-width:680px){.stats{grid-template-columns:repeat(2,1fr)}}
-.stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:15px;box-shadow:0 3px 10px rgba(11,61,145,.05)}
-.stat .k{font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
-.stat .v{font-size:22px;font-weight:800;margin-top:5px;color:var(--b700)}
-.tablewrap{overflow-x:auto;border-radius:14px;border:1px solid var(--line);background:#fff}
+.stat{
+  background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px;
+  box-shadow:var(--shadow-sm);transition:.2s var(--ease);
+}
+.stat:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.stat .k{font-size:11px;color:var(--muted);font-weight:800;text-transform:uppercase;letter-spacing:.5px}
+.stat .v{font-size:22px;font-weight:800;margin-top:6px;color:var(--b700);letter-spacing:-.4px}
+
+/* Tables */
+.tablewrap{overflow-x:auto;border-radius:var(--radius);border:1px solid var(--line);background:#fff}
 table{width:100%;border-collapse:collapse;font-size:13px;min-width:700px}
-th{text-align:left;padding:11px 13px;background:var(--b100);color:var(--b700);font-size:11px;text-transform:uppercase;letter-spacing:.5px;font-weight:800}
-td{padding:11px 13px;border-top:1px solid var(--line);vertical-align:middle}
+th{
+  text-align:left;padding:12px 14px;background:var(--b100);color:var(--b700);
+  font-size:11px;text-transform:uppercase;letter-spacing:.6px;font-weight:800;
+}
+td{padding:12px 14px;border-top:1px solid var(--line-2);vertical-align:middle}
 td.num{font-weight:800;white-space:nowrap}
 .rowbtns{display:flex;gap:6px;flex-wrap:wrap}
-.pill{font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:6px;text-transform:uppercase}
-.pill.active{background:#e6f4ea;color:var(--green)}.pill.frozen{background:#fdecea;color:var(--red)}
-.pill.pending{background:#fff4d6;color:#8a6d00}.pill.failed{background:#fdecea;color:var(--red)}
-.pill.success{background:#e6f4ea;color:var(--green)}
-.kv{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+
+/* Pills */
+.pill{
+  font-size:10.5px;font-weight:800;padding:4px 9px;border-radius:7px;
+  text-transform:uppercase;letter-spacing:.3px;display:inline-block;
+}
+.pill.active,.pill.success{background:var(--green-bg);color:var(--green)}
+.pill.frozen,.pill.failed{background:var(--red-bg);color:var(--red)}
+.pill.pending{background:var(--yellow-bg);color:var(--yellow-ink)}
+
+/* Key-value */
+.kv{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line-2);font-size:13.5px}
 .kv:last-child{border-bottom:none}
-.kv .k{color:var(--muted);font-weight:600}.kv .v{font-weight:700;text-align:right;word-break:break-word}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,120%);background:var(--b900);color:#fff;padding:12px 20px;border-radius:12px;font-size:13.5px;font-weight:600;box-shadow:0 12px 30px rgba(0,0,0,.25);transition:transform .28s cubic-bezier(.2,.9,.3,1.2);z-index:99;max-width:90vw;text-align:center}
-.toast.show{transform:translate(-50%,0)}.toast.err{background:var(--red)}.toast.ok{background:#0f7a45}
-.notice{background:#fff8e1;border:1px solid #ffe08a;border-radius:12px;padding:14px 16px;font-size:13px;line-height:1.65;color:#5c4400;margin-bottom:16px}
+.kv .k{color:var(--muted);font-weight:600}
+.kv .v{font-weight:700;text-align:right;word-break:break-word}
+
+/* Toast */
+.toast{
+  position:fixed;left:50%;bottom:24px;transform:translate(-50%,140%);
+  background:var(--b950);color:#fff;padding:13px 22px;border-radius:14px;
+  font-size:13.5px;font-weight:600;box-shadow:var(--shadow-xl);
+  transition:transform .32s var(--ease);z-index:99;max-width:90vw;text-align:center;
+}
+.toast.show{transform:translate(-50%,0)}
+.toast.err{background:var(--red)}.toast.ok{background:#0f7a45}
+
+/* Notice */
+.notice{
+  background:var(--yellow-bg);border:1px solid #ffe08a;border-radius:var(--radius-sm);
+  padding:14px 16px;font-size:13px;line-height:1.65;color:#5c4400;margin-bottom:16px;
+}
 .notice b{color:#3d2e00}
-.modal-back{position:fixed;inset:0;background:rgba(8,42,94,.55);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:18px;z-index:80;animation:fadeIn .2s ease;overflow-y:auto}
-@keyframes fadeIn{from{opacity:0}to{opacity:1}}
-.modal{background:#fff;border-radius:18px;padding:24px;max-width:440px;width:100%;box-shadow:0 24px 60px rgba(8,42,94,.4);animation:fadeUp .3s ease;max-height:90vh;overflow-y:auto}
-.modal h3{font-size:17px;margin-bottom:8px}
-.modal p{font-size:13px;color:var(--muted);line-height:1.55;margin-bottom:16px}
-.modal-actions{display:flex;gap:10px;margin-top:6px}.modal-actions .btn{flex:1}
-.notif-badge{background:var(--red);color:#fff;font-size:10px;font-weight:800;padding:2px 6px;border-radius:8px;margin-left:4px}
-.link{color:var(--b500);cursor:pointer;font-size:13px;font-weight:600;text-decoration:underline}
+
+/* Modals */
+.modal-back{
+  position:fixed;inset:0;background:rgba(8,42,94,.55);backdrop-filter:blur(5px);
+  display:flex;align-items:center;justify-content:center;padding:18px;z-index:80;
+  animation:fadeIn .22s ease;overflow-y:auto;
+}
+.modal{
+  background:#fff;border-radius:var(--radius-lg);padding:26px;max-width:460px;width:100%;
+  box-shadow:var(--shadow-xl);animation:pop .32s var(--ease);max-height:90vh;overflow-y:auto;
+}
+.modal h3{font-size:17.5px;margin-bottom:8px;font-weight:800;letter-spacing:-.2px}
+.modal p{font-size:13px;color:var(--muted);line-height:1.6;margin-bottom:16px}
+.modal-actions{display:flex;gap:10px;margin-top:6px}
+.modal-actions .btn{flex:1}
+
+/* Receipt-specific */
+.receipt{
+  background:#fff;border-radius:var(--radius-lg);max-width:440px;width:100%;
+  box-shadow:var(--shadow-xl);animation:pop .34s var(--ease);
+  overflow:hidden;max-height:92vh;display:flex;flex-direction:column;
+}
+.receipt-head{
+  background:var(--grad);color:#fff;padding:22px 24px;position:relative;overflow:hidden;
+}
+.receipt-head::after{
+  content:'';position:absolute;width:200px;height:200px;border-radius:50%;
+  background:rgba(255,255,255,.08);top:-90px;right:-70px;
+}
+.receipt-head .rh-brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:13px;opacity:.92;letter-spacing:.3px}
+.receipt-head .rh-brand .logo-mark{width:24px;height:24px;border-radius:8px;font-size:13px}
+.receipt-head .rh-status{
+  display:inline-flex;align-items:center;gap:6px;margin-top:14px;
+  background:rgba(15,157,88,.92);color:#fff;padding:5px 11px;border-radius:9px;
+  font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.6px;
+}
+.receipt-head .rh-amount{
+  font-size:36px;font-weight:800;letter-spacing:-1.2px;margin-top:10px;position:relative;z-index:1;
+}
+.receipt-body{padding:20px 24px;overflow-y:auto}
+.receipt-row{
+  display:flex;justify-content:space-between;gap:14px;padding:11px 0;
+  border-bottom:1px dashed var(--line);font-size:13px;
+}
+.receipt-row:last-child{border-bottom:none}
+.receipt-row .k{color:var(--muted);font-weight:600}
+.receipt-row .v{font-weight:700;text-align:right;word-break:break-word}
+.receipt-row .v.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+.receipt-sep{
+  height:1px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 12px);
+  margin:8px 0;
+}
+.receipt-foot{
+  padding:16px 24px 22px;display:flex;gap:10px;border-top:1px solid var(--line-2);background:#fbfdff;
+}
+.receipt-foot .btn{flex:1}
+
+/* Misc */
+.notif-badge{
+  background:var(--red);color:#fff;font-size:10px;font-weight:800;
+  padding:2px 7px;border-radius:9px;margin-left:4px;
+}
+.link{color:var(--b500);cursor:pointer;font-size:13px;font-weight:700;text-decoration:none;transition:.15s}
+.link:hover{text-decoration:underline}
 .panel-actions{display:flex;gap:8px;flex-wrap:wrap}
-.detail-row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.detail-row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px dashed var(--line);font-size:13px}
 .detail-row:last-child{border:none}
-.search-input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;margin-bottom:12px}
+.search-input{
+  width:100%;padding:12px 13px;border:1.5px solid var(--line);border-radius:var(--radius-sm);
+  font-size:14px;margin-bottom:12px;font-family:inherit;outline:none;transition:.18s;
+}
+.search-input:focus{border-color:var(--b500);box-shadow:0 0 0 4px rgba(26,115,232,.14)}
+
+/* Receipt panel inline in dashboard (optional quick view) */
+.receipt-inline{
+  background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:16px;
+  animation:fadeUp .3s var(--ease);
+}
+.receipt-inline h3{font-size:15px;margin-bottom:12px;font-weight:800}
 </style>
 </head>
 <body>
@@ -136,6 +357,7 @@ let adminSettings = null;
 let adminTab = 'overview';
 let pendingPaymentId = null;
 let recipientPreview = null;
+let lastReceipt = null; // for showing receipt after send
 
 async function api(path, opts = {}) {
   const res = await fetch(API + path, {
@@ -151,11 +373,11 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function money(n){return '$'+Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function fmtDate(t){return new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})}
 function toast(msg,kind){let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}t.textContent=msg;t.className='toast show '+(kind||'ok');clearTimeout(t._h);t._h=setTimeout(()=>{t.className='toast'},2600)}
-function showError(id,msg){const el=document.getElementById(id);if(el){el.textContent=msg;el.style.display='block';setTimeout(()=>{if(el)el.style.display='none'},4000)}}
+function showError(id,msg){const el=document.getElementById(id);if(el){el.textContent=msg;el.style.display='block';setTimeout(()=>{if(el)el.style.display='none'},4200)}}
 function walletLogo(name){const w=WALLETS.find(x=>x.name===name);return w?w.logo:''}
 function walletChip(name){const l=walletLogo(name);return l?`<span class="wallet-logo"><img src="${l}" alt="" onerror="this.style.display='none'"></span>${esc(name)}`:esc(name)}
 
@@ -269,7 +491,7 @@ function forgotHTML() {
     <p class="muted">Enter your registered email and Payment ID. We'll send a one-time verification code to your email.</p>
     <form id="forgotForm" class="form" autocomplete="off">
       <label>Registered email<input name="email" type="email" required></label>
-      <label>Payment ID<input name="paymentId" required placeholder="PSB-XXXXXXXXX"></label>
+      <label>Payment ID<input name="paymentId" required></label>
       <div class="error" id="forgotError"></div>
       <button class="btn primary block" type="submit">Send Verification Code</button>
       <div style="text-align:center;margin-top:10px"><span class="link" id="backToLogin">← Back to login</span></div>
@@ -341,14 +563,15 @@ function onRegister(e) {
   });
 }
 
+/* No hints: clean modal */
 function openPaymentIdModal(onSuccess) {
   pendingPaymentId = onSuccess;
   const back = document.createElement('div');
   back.className = 'modal-back';
   back.innerHTML = `<div class="modal"><h3>Create your Payment ID</h3>
-    <p>Your Payment ID is a unique 9-character code used to send and receive money. Format: <b>PSB-XXXXXXXXX</b> (letters &amp; numbers).</p>
+    <p>Choose a unique Payment ID for your account. This is what others will use to find you.</p>
     <form id="paymentIdForm" class="form" autocomplete="off">
-      <label>Payment ID<input name="paymentId" required placeholder="PSB-ABC123DEF" maxlength="13" style="text-transform:uppercase"></label>
+      <label>Payment ID<input name="paymentId" required maxlength="13" style="text-transform:uppercase"></label>
       <div class="error" id="paymentIdError"></div>
       <div class="modal-actions"><button type="button" class="btn" id="cancelPaymentId">Cancel</button><button type="submit" class="btn primary">Verify &amp; Create</button></div>
     </form></div>`;
@@ -361,7 +584,7 @@ function openPaymentIdModal(onSuccess) {
     let id = form.paymentId.value.trim().toUpperCase();
     if (!id.startsWith(PAYMENT_ID_PREFIX)) id = PAYMENT_ID_PREFIX + id;
     if (!/^PSB-[A-Z0-9]{9}$/.test(id)) {
-      errorEl.textContent = 'Invalid format. Must be PSB- followed by 9 uppercase letters/numbers.';
+      errorEl.textContent = 'That Payment ID is not valid. Please choose a different one.';
       errorEl.style.display = 'block'; return;
     }
     back.remove();
@@ -445,7 +668,7 @@ function dashHTML() {
 function bindDash() {
   document.getElementById('logoutBtn').onclick = () => {
     token = null; localStorage.removeItem('psb_token'); user = null; transactions = [];
-    notifications = []; panel = null; mode = 'login'; render();
+    notifications = []; panel = null; mode = 'login'; lastReceipt = null; render();
   };
   document.querySelectorAll('[data-copy]').forEach(btn => btn.onclick = () => {
     navigator.clipboard?.writeText(btn.dataset.copy); toast('Copied: ' + btn.dataset.copy);
@@ -455,13 +678,15 @@ function bindDash() {
     panel = (panel === p) ? null : p; renderPanel();
   });
   renderPanel();
+  // Show receipt automatically if present
+  if (lastReceipt) { showReceiptModal(lastReceipt); lastReceipt = null; }
 }
 
 function renderPanel() {
   const el = document.getElementById('panel'); if (!el) return;
   if (!panel) { el.innerHTML = ''; return; }
   if (panel === 'send') { el.innerHTML = sendHTML(); bindSend(); }
-  else if (panel === 'receive') { el.innerHTML = receiveHTML(); }
+  else if (panel === 'receive') { el.innerHTML = receiveHTML(); bindCopy(); }
   else if (panel === 'withdraw') { el.innerHTML = withdrawHTML(); bindWithdraw(); }
   else if (panel === 'history') { el.innerHTML = historyHTML(); bindHistory(); }
   else if (panel === 'profile') { el.innerHTML = profileHTML(); bindProfile(); }
@@ -470,10 +695,16 @@ function renderPanel() {
   else if (panel === 'notifications') { el.innerHTML = notificationsHTML(); bindNotifications(); }
 }
 
+function bindCopy() {
+  document.querySelectorAll('[data-copy]').forEach(btn => btn.onclick = () => {
+    navigator.clipboard?.writeText(btn.dataset.copy); toast('Copied: ' + btn.dataset.copy);
+  });
+}
+
 function receiveHTML() {
   return `<div class="card"><h2>Receive Money</h2>
     <p class="muted">Share your Payment ID, account number, or email with others so they can send you money instantly.</p>
-    <div class="kv"><span class="k">Your Payment ID</span><span class="v" style="font-family:monospace;font-size:15px">${esc(user.paymentId)}</span></div>
+    <div class="kv"><span class="k">Your Payment ID</span><span class="v" style="font-family:ui-monospace,monospace;font-size:15px">${esc(user.paymentId)}</span></div>
     <div class="kv"><span class="k">Your Account Number</span><span class="v">${user.accountNumber}</span></div>
     <div class="kv"><span class="k">Your Email</span><span class="v">${esc(user.email)}</span></div>
     <div class="kv"><span class="k">Full Name</span><span class="v">${esc(user.fullName)}</span></div>
@@ -483,10 +714,10 @@ function receiveHTML() {
 
 function sendHTML() {
   return `<div class="card"><h2>Send Money</h2>
-    <p class="muted">Enter the recipient's <b>Payment ID</b> (PSB-XXXXXXXXX), <b>account number</b>, or <b>email address</b> to verify, then confirm the transfer.</p>
+    <p class="muted">Enter the recipient's <b>Payment ID</b>, <b>account number</b>, or <b>email address</b> to verify, then confirm the transfer.</p>
     <form id="sendForm" class="form" autocomplete="off">
       <label>Recipient Payment ID, account number, or email
-        <input name="to" required placeholder="PSB-XXXXXXXXX / 1000000001 / user@email.com">
+        <input name="to" required placeholder="Enter recipient">
       </label>
       <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></label>
       <label>Note (optional)<input name="note" placeholder="What's it for?"></label>
@@ -506,9 +737,9 @@ function bindSend() {
       const d = await api('/search-recipient', { method: 'POST', body: { query: to } });
       recipientPreview = d.recipient;
       document.getElementById('recipientInfo').innerHTML = `
-        <div class="card" style="margin:0;padding:14px;background:var(--b50)">
+        <div class="card" style="margin:0;padding:14px;background:var(--b50);box-shadow:none">
           <div class="detail-row"><span class="k" style="color:var(--muted)">Recipient name</span><span><b>${esc(d.recipient.fullName)}</b></span></div>
-          <div class="detail-row"><span style="color:var(--muted)">Payment ID</span><span style="font-family:monospace">${esc(d.recipient.paymentId || '—')}</span></div>
+          <div class="detail-row"><span style="color:var(--muted)">Payment ID</span><span style="font-family:ui-monospace,monospace">${esc(d.recipient.paymentId || '—')}</span></div>
           <div class="detail-row"><span style="color:var(--muted)">Account number</span><span>${esc(d.recipient.accountNumber || '—')}</span></div>
           <div class="detail-row"><span style="color:var(--muted)">Email</span><span>${esc(d.recipient.email || '—')}</span></div>
           <div class="detail-row"><span style="color:var(--muted)">Status</span><span><span class="pill ${d.recipient.status}">${d.recipient.status}</span></span></div>
@@ -532,24 +763,77 @@ function bindSend() {
         const d = await api('/send', { method: 'POST', body: { to: form.to.value.trim(), amount, note, pin } });
         const me = await api('/me');
         user = me.user; transactions = me.transactions; notifications = me.notifications;
+        // Build receipt from latest sent tx or response
+        const receipt = d.receipt || {
+          ref: d.ref,
+          amount,
+          fee: d.fee || 0,
+          total: d.total || amount,
+          party: recipientPreview.fullName,
+          partyPaymentId: recipientPreview.paymentId,
+          partyAccount: recipientPreview.accountNumber,
+          senderName: user.fullName,
+          senderPaymentId: user.paymentId,
+          note,
+          date: Date.now(),
+          status: 'success'
+        };
         toast('Sent ' + money(amount) + ' • Ref ' + d.ref);
-        panel = 'history'; render();
+        panel = 'history';
+        lastReceipt = receipt;
+        render();
       } catch (err) { showError('sendError', err.message); }
     });
   };
 }
 
+/* Global-standard receipt modal — shown to sender after sending */
+function showReceiptModal(r) {
+  if (!r) return;
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = `
+    <div class="receipt" role="dialog" aria-modal="true" aria-label="Transaction Receipt">
+      <div class="receipt-head">
+        <div class="rh-brand"><span class="logo-mark">P</span>Paymentswiftbank</div>
+        <div class="rh-status">✓ Successful</div>
+        <div class="rh-amount">${money(r.amount)}</div>
+        <div style="font-size:12px;opacity:.9;margin-top:4px">Transfer Receipt</div>
+      </div>
+      <div class="receipt-body">
+        <div class="receipt-row"><span class="k">Reference</span><span class="v mono">${esc(r.ref || '—')}</span></div>
+        <div class="receipt-row"><span class="k">Date &amp; time</span><span class="v">${fmtDate(r.date)}</span></div>
+        <div class="receipt-sep"></div>
+        <div class="receipt-row"><span class="k">From</span><span class="v">${esc(r.senderName || user.fullName)}</span></div>
+        <div class="receipt-row"><span class="k">Sender Payment ID</span><span class="v mono">${esc(r.senderPaymentId || user.paymentId)}</span></div>
+        <div class="receipt-row"><span class="k">To</span><span class="v">${esc(r.party || '—')}</span></div>
+        <div class="receipt-row"><span class="k">Recipient Payment ID</span><span class="v mono">${esc(r.partyPaymentId || '—')}</span></div>
+        ${r.partyAccount ? `<div class="receipt-row"><span class="k">Recipient Account</span><span class="v">${esc(r.partyAccount)}</span></div>` : ''}
+        <div class="receipt-sep"></div>
+        <div class="receipt-row"><span class="k">Amount</span><span class="v">${money(r.amount)}</span></div>
+        <div class="receipt-row"><span class="k">Fee</span><span class="v">${money(r.fee || 0)}</span></div>
+        <div class="receipt-row"><span class="k"><b>Total Debited</b></span><span class="v"><b>${money(r.total != null ? r.total : r.amount)}</b></span></div>
+        ${r.note ? `<div class="receipt-row"><span class="k">Note</span><span class="v">${esc(r.note)}</span></div>` : ''}
+        <div class="receipt-row"><span class="k">Status</span><span class="v"><span class="pill success">${esc(r.status || 'success')}</span></span></div>
+      </div>
+      <div class="receipt-foot">
+        <button class="btn" id="rcptCopy">Copy Details</button>
+        <button class="btn primary" id="rcptClose">Done</button>
+      </div>
+    </div>`;
+  document.body.appendChild(back);
+  document.getElementById('rcptClose').onclick = () => back.remove();
+  back.addEventListener('click', e => { if (e.target === back) back.remove(); });
+  document.getElementById('rcptCopy').onclick = () => {
+    const text = `Payment Receipt\nRef: ${r.ref}\nDate: ${fmtDate(r.date)}\nFrom: ${r.senderName || user.fullName} (${r.senderPaymentId || user.paymentId})\nTo: ${r.party} (${r.partyPaymentId || '—'})\nAmount: ${money(r.amount)}\nFee: ${money(r.fee || 0)}\nTotal: ${money(r.total != null ? r.total : r.amount)}\nStatus: ${r.status || 'success'}`;
+    navigator.clipboard?.writeText(text);
+    toast('Receipt copied');
+  };
+}
+
 function withdrawHTML() {
-  const msg = (settings && settings.withdrawalMessage) ? settings.withdrawalMessage : 'Withdrawal requires verification (COC code)';
-  const isRestricted = user.withdrawalRestricted;
-  let noticeHtml = '';
-  if (isRestricted) {
-    noticeHtml = `<div class="notice"><b>${esc(msg)}</b></div>`;
-  } else {
-    noticeHtml = `<div class="notice" style="background:#e6f4ea;border-color:#a8d5b9;color:#0f5132"><b>Withdrawals enabled.</b> Funds will be released immediately.</div>`;
-  }
+  // Do NOT reveal any withdrawal lock/restriction hint to the user.
   return `<div class="card"><h2>Withdraw to ${esc(user.wallet)}</h2>
-    ${noticeHtml}
     <form id="withdrawForm" class="form" autocomplete="off">
       <label>Amount<input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00"></label>
       <label>Account / tag on ${esc(user.wallet)} (optional)<input name="dest" placeholder="e.g. your email or $tag"></label>
@@ -572,7 +856,7 @@ function bindWithdraw() {
         const d = await api('/withdraw', { method: 'POST', body: { amount, dest, pin } });
         const me = await api('/me');
         user = me.user; transactions = me.transactions;
-        if (d.status === 'pending') toast('Withdrawal submitted for verification');
+        if (d.status === 'pending') toast('Withdrawal submitted');
         else toast('Withdrawal completed');
         render();
       } catch (err) { showError('withdrawError', err.message); }
@@ -596,7 +880,7 @@ function txRows(list) {
     const cls = isPend ? 'pend' : (isOut ? 'out' : 'in');
     const sign = isOut ? '−' : '+';
     const icon = isOut ? '↑' : '↓';
-    const labelMap = { sent:'To', received:'From', credit:'From', withdraw:'Withdraw', withdraw_pending:'Withdraw (pending)', withdraw_rejected:'Withdraw (rejected)' };
+    const labelMap = { sent:'To', received:'From', credit:'From', withdraw:'Withdraw', withdraw_pending:'Withdraw', withdraw_rejected:'Withdraw' };
     const label = (labelMap[t.type] || t.type) + ' ';
     return `<div class="tx"><div class="tx-left"><div class="tx-icon ${cls}">${icon}</div><div style="min-width:0">
       <div class="tx-name">${label}${esc(t.party || '—')}</div>
@@ -641,7 +925,7 @@ function profileHTML() {
     </form>
     <div style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
       <div class="kv"><span class="k">Email</span><span class="v">${esc(u.email)}</span></div>
-      <div class="kv"><span class="k">Payment ID</span><span class="v" style="font-family:monospace">${esc(u.paymentId)}</span></div>
+      <div class="kv"><span class="k">Payment ID</span><span class="v" style="font-family:ui-monospace,monospace">${esc(u.paymentId)}</span></div>
       <div class="kv"><span class="k">Account Number</span><span class="v">${u.accountNumber}</span></div>
       <div class="kv"><span class="k">Linked wallet</span><span class="v">${walletChip(u.wallet)}</span></div>
       <div class="kv"><span class="k">Nationality</span><span class="v">${esc(u.nationality || '—')}</span></div>
@@ -671,10 +955,10 @@ function bindProfile() {
 
 function securityHTML() {
   const u = user;
+  // No withdrawal restriction hint shown to user.
   return `<div class="card"><h2>Security</h2>
     <div class="kv"><span class="k">Transaction PIN</span><span class="v">${u.hasPin ? '<span class="pill success">Set</span>' : '<span class="pill failed">Not set</span>'}</span></div>
     <div class="kv"><span class="k">Two-Factor Auth</span><span class="v"><span class="pill ${u.has2FA?'success':'failed'}">${u.has2FA?'Enabled':'Disabled'}</span></span></div>
-    <div class="kv"><span class="k">Withdrawal restriction</span><span class="v"><span class="pill ${u.withdrawalRestricted?'pending':'success'}">${u.withdrawalRestricted?'Restricted':'Open'}</span></span></div>
   </div>
   <div class="card"><h2>Change Password</h2>
     <form id="pwForm" class="form" autocomplete="off">
@@ -805,7 +1089,7 @@ function adminOverview() {
   <div class="card"><h2>Recent Transactions</h2>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>User</th><th>Payment ID</th><th>Type</th><th>Amount</th><th>Status</th><th>Party</th></tr></thead>
     <tbody>${(adminTransactions || []).slice(0, 25).map(t => `<tr>
-      <td>${fmtDate(t.date)}</td><td>${esc(t.ownerName)}</td><td style="font-family:monospace">${esc(t.ownerPaymentId || '—')}</td>
+      <td>${fmtDate(t.date)}</td><td>${esc(t.ownerName)}</td><td style="font-family:ui-monospace,monospace">${esc(t.ownerPaymentId || '—')}</td>
       <td>${t.type}</td><td class="num">${money(t.amount)}</td>
       <td><span class="pill ${t.status || 'success'}">${t.status || 'success'}</span></td>
       <td>${esc(t.party || '—')}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">No transactions.</div></td></tr>'}</tbody></table></div></div>`;
@@ -820,7 +1104,7 @@ function adminUsersView() {
     <div class="tablewrap"><table><thead><tr><th>User</th><th>Payment ID</th><th>Account</th><th>Wallet</th><th>Balance</th><th>Status</th><th>Withdraw</th><th>Actions</th></tr></thead>
     <tbody>${adminUsers.map(u => `<tr>
       <td><b>${esc(u.fullName)}</b><br><span style="color:var(--muted);font-size:11.5px">${esc(u.email)}</span></td>
-      <td style="font-family:monospace">${esc(u.paymentId || '—')}</td>
+      <td style="font-family:ui-monospace,monospace">${esc(u.paymentId || '—')}</td>
       <td>${u.accountNumber}</td>
       <td>${esc(u.wallet)}</td>
       <td class="num">${money(u.balance)}</td>
@@ -831,6 +1115,7 @@ function adminUsersView() {
         <button class="btn tiny ${u.status==='active'?'danger':''}" data-toggle="${u.id}">${u.status==='active'?'Suspend':'Activate'}</button>
         <button class="btn tiny" data-restrict="${u.id}" data-restricted="${u.withdrawalRestricted ? '1' : '0'}">${u.withdrawalRestricted ? 'Unlock W' : 'Lock W'}</button>
         <button class="btn tiny" data-view="${u.id}">View</button>
+        <button class="btn tiny danger" data-delete="${u.id}">Delete</button>
       </div></td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No users yet.</div></td></tr>'}</tbody></table></div></div>
   ${adminSelected ? adminUserDetail(adminSelected) : ''}`;
 }
@@ -839,7 +1124,7 @@ function adminUserDetail(u) {
   const txs = adminSelectedTransactions || [];
   return `<div class="card"><h2>${esc(u.fullName)} <button class="btn tiny" id="closeDetail">Close</button></h2>
     <div class="kv"><span class="k">Email</span><span class="v">${esc(u.email)}</span></div>
-    <div class="kv"><span class="k">Payment ID</span><span class="v" style="font-family:monospace">${esc(u.paymentId)}</span></div>
+    <div class="kv"><span class="k">Payment ID</span><span class="v" style="font-family:ui-monospace,monospace">${esc(u.paymentId)}</span></div>
     <div class="kv"><span class="k">Account number</span><span class="v">${u.accountNumber}</span></div>
     <div class="kv"><span class="k">Balance</span><span class="v">${money(u.balance)}</span></div>
     <div class="kv"><span class="k">Status</span><span class="v"><span class="pill ${u.status}">${u.status}</span></span></div>
@@ -853,7 +1138,7 @@ function adminUserDetail(u) {
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${[100,500,1000,5000].map(v=>`<button class="btn tiny" data-quick="${v}">+${money(v)}</button>`).join('')}</div>
     <div style="margin-top:16px"><h2>Transaction History (${txs.length})</h2>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>Ref</th><th>Type</th><th>Amount</th><th>Party</th><th>Status</th><th>Note</th></tr></thead>
-    <tbody>${txs.map(t => `<tr><td>${fmtDate(t.date)}</td><td style="font-family:monospace;font-size:11px">${esc(t.ref||'—')}</td>
+    <tbody>${txs.map(t => `<tr><td>${fmtDate(t.date)}</td><td style="font-family:ui-monospace,monospace;font-size:11px">${esc(t.ref||'—')}</td>
       <td>${t.type}</td><td class="num">${money(t.amount)}</td><td>${esc(t.party||'—')}</td>
       <td><span class="pill ${t.status||'success'}">${t.status||'success'}</span></td><td>${esc(t.note||'')}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">No transactions</div></td></tr>'}</tbody></table></div></div>
   </div>`;
@@ -867,10 +1152,10 @@ function adminTransactionsView() {
 }
 function adminTxRows(list) {
   return list.slice(0, 300).map(t => `<tr>
-    <td>${fmtDate(t.date)}</td><td>${esc(t.ownerName)}</td><td style="font-family:monospace">${esc(t.ownerPaymentId || '—')}</td>
+    <td>${fmtDate(t.date)}</td><td>${esc(t.ownerName)}</td><td style="font-family:ui-monospace,monospace">${esc(t.ownerPaymentId || '—')}</td>
     <td>${t.type}</td><td class="num">${money(t.amount)}</td>
     <td><span class="pill ${t.status || 'success'}">${t.status || 'success'}</span></td>
-    <td>${esc(t.party || '—')}</td><td style="font-family:monospace;font-size:11px">${esc(t.ref || t.id)}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No transactions.</div></td></tr>';
+    <td>${esc(t.party || '—')}</td><td style="font-family:ui-monospace,monospace;font-size:11px">${esc(t.ref || t.id)}</td></tr>`).join('') || '<tr><td colspan="8"><div class="empty">No transactions.</div></td></tr>';
 }
 
 function adminWithdrawalsView() {
@@ -878,7 +1163,7 @@ function adminWithdrawalsView() {
   return `<div class="card"><h2>Pending Withdrawal Requests (${pending.length})</h2>
     <div class="tablewrap"><table><thead><tr><th>Date</th><th>User</th><th>Payment ID</th><th>Amount</th><th>Destination</th><th>Actions</th></tr></thead>
     <tbody>${pending.map(t => `<tr>
-      <td>${fmtDate(t.date)}</td><td>${esc(t.ownerName)}</td><td style="font-family:monospace">${esc(t.ownerPaymentId)}</td>
+      <td>${fmtDate(t.date)}</td><td>${esc(t.ownerName)}</td><td style="font-family:ui-monospace,monospace">${esc(t.ownerPaymentId)}</td>
       <td class="num">${money(t.amount)}</td><td>${esc(t.party || '—')}</td>
       <td><div class="rowbtns">
         <button class="btn tiny primary" data-approve="${t.ownerId}" data-tx="${t.id}">Approve</button>
@@ -975,6 +1260,29 @@ function bindAdmin() {
       adminSelected = d.user; adminSelectedTransactions = d.transactions; render();
     } catch (e) { toast(e.message, 'err'); }
   });
+
+  /* NEW: admin delete account (with confirmation) */
+  document.querySelectorAll('[data-delete]').forEach(btn => btn.onclick = () => {
+    const u = adminUsers.find(x => x.id === btn.dataset.delete);
+    if (!u) return;
+    const back = document.createElement('div');
+    back.className = 'modal-back';
+    back.innerHTML = `<div class="modal"><h3>Delete account?</h3>
+      <p>This will permanently remove <b>${esc(u.fullName)}</b> (${esc(u.email)}) — including their balance, transactions, and notifications. This cannot be undone.</p>
+      <div class="modal-actions"><button class="btn" id="cancelDel">Cancel</button><button class="btn danger" id="confirmDel">Delete Permanently</button></div></div>`;
+    document.body.appendChild(back);
+    document.getElementById('cancelDel').onclick = () => back.remove();
+    document.getElementById('confirmDel').onclick = async () => {
+      try {
+        await api('/admin/delete-user', { method: 'POST', body: { userId: u.id } });
+        back.remove();
+        adminSelected = null;
+        await loadAdminData(); render();
+        toast('Account deleted');
+      } catch (e) { toast(e.message, 'err'); }
+    };
+  });
+
   const closeDet = document.getElementById('closeDetail');
   if (closeDet) closeDet.onclick = () => { adminSelected = null; render(); };
 
@@ -1024,7 +1332,7 @@ function bindAdmin() {
       (u.fullName||'').toLowerCase().includes(q) || (u.email||'').toLowerCase().includes(q) ||
       (u.paymentId||'').toLowerCase().includes(q) || (u.accountNumber||'').includes(q));
     document.getElementById('searchResults').innerHTML = results.length ?
-      results.map(u => `<div class="kv"><span class="k">${esc(u.fullName)} • ${esc(u.email)}</span><span class="v" style="font-family:monospace">${esc(u.paymentId||'—')} • ${money(u.balance)}</span></div>`).join('') :
+      results.map(u => `<div class="kv"><span class="k">${esc(u.fullName)} • ${esc(u.email)}</span><span class="v" style="font-family:ui-monospace,monospace">${esc(u.paymentId||'—')} • ${money(u.balance)}</span></div>`).join('') :
       '<div class="empty">No matches</div>';
   };
 
